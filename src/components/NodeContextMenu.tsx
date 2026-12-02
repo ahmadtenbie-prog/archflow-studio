@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { CopyPlus, Play, Trash2 } from 'lucide-react';
+import { CopyPlus, Play, StickyNote, Trash2 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
 
 export interface NodeContextMenuState {
@@ -26,6 +26,8 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
   const nodes = useWorkflowStore((s) => s.nodes);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+  const addNode = useWorkflowStore((s) => s.addNode);
+  const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const deleteNode = useWorkflowStore((s) => s.deleteNode);
   const runNode = useWorkflowStore((s) => s.runNode);
 
@@ -59,6 +61,22 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
       ? selectedIds
       : [menu.nodeId];
 
+  const handleAddBranchLabel = () => {
+    const existingCount = nodes.filter((n) => n.type === 'stickyNoteNode').length;
+    const letter = String.fromCharCode(65 + Math.min(25, existingCount));
+    const newId = addNode('stickyNoteNode', {
+      x: targetNode.position.x,
+      y: targetNode.position.y - 230,
+    });
+    if (newId) {
+      updateNodeData(newId, {
+        label: `Variant ${letter}`,
+        content: `Notes for Variant ${letter} workflow branch...`,
+      });
+    }
+    onClose();
+  };
+
   return (
     <div
       ref={menuRef}
@@ -84,6 +102,20 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
           <span>Duplicate Branch</span>
         </span>
         <kbd className="text-[10px] text-[var(--af-text-subtle)]">Ctrl+D</kbd>
+      </button>
+
+      <button
+        type="button"
+        disabled={isStructureLocked}
+        onClick={handleAddBranchLabel}
+        className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors ${
+          isStructureLocked
+            ? 'text-[var(--af-text-subtle)] cursor-not-allowed'
+            : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer'
+        }`}
+      >
+        <StickyNote className="w-3.5 h-3.5 text-amber-400" />
+        <span>Add Branch Label</span>
       </button>
 
       {isExecutable && (

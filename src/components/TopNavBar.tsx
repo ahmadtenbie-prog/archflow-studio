@@ -88,10 +88,10 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
             type="button"
             onClick={() => duplicateBranch(selectedNodeIds)}
             title="Duplicate selected branch (Ctrl+D)"
-            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-accent)]/15 border border-[var(--af-accent)]/50 text-xs font-semibold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/25 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-accent)]/15 border border-[var(--af-accent)]/50 text-xs font-semibold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/25 transition-colors cursor-pointer"
           >
             <CopyPlus className="w-3.5 h-3.5" />
-            <span>Duplicate Branch</span>
+            <span className="hidden md:inline">Duplicate Branch</span>
           </button>
         )}
 

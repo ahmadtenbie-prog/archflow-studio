@@ -483,25 +483,57 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         idMap.set(oldId, `${oldId}-copy-${suffix}`);
       });
 
-      const clonedNodes: AppNode[] = nodes
-        .filter((n) => branchNodeIds.has(n.id))
-        .map((n) => {
-          const clonedData = { ...n.data };
-          if ('status' in clonedData && clonedData.status === 'running') {
-            clonedData.status = 'idle';
-            clonedData.progress = 0;
-          }
-          return {
-            ...n,
-            id: idMap.get(n.id)!,
-            selected: true,
-            position: {
-              x: n.position.x + 60,
-              y: n.position.y + 380,
-            },
-            data: clonedData,
-          } as AppNode;
+      const branchNodes = nodes.filter((n) => branchNodeIds.has(n.id));
+      const minX = Math.min(...branchNodes.map((n) => n.position.x));
+      const maxX = Math.max(...branchNodes.map((n) => n.position.x + 360));
+      const minY = Math.min(...branchNodes.map((n) => n.position.y));
+      const maxY = Math.max(...branchNodes.map((n) => n.position.y + 320));
+      const branchHeight = Math.max(360, maxY - minY + 60);
+
+      let offsetY = branchHeight;
+      const offsetX = 40;
+
+      // Shift down until the duplicated branch sits in open canvas space
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const candidateMinX = minX + offsetX;
+        const candidateMaxX = maxX + offsetX;
+        const candidateMinY = minY + offsetY;
+        const candidateMaxY = maxY + offsetY;
+
+        const overlaps = nodes.some((other) => {
+          const ox1 = other.position.x;
+          const oy1 = other.position.y;
+          const ox2 = ox1 + 340;
+          const oy2 = oy1 + 300;
+          return (
+            candidateMinX < ox2 &&
+            candidateMaxX > ox1 &&
+            candidateMinY < oy2 &&
+            candidateMaxY > oy1
+          );
         });
+
+        if (!overlaps) break;
+        offsetY += branchHeight;
+      }
+
+      const clonedNodes: AppNode[] = branchNodes.map((n) => {
+        const clonedData = { ...n.data };
+        if ('status' in clonedData && clonedData.status === 'running') {
+          clonedData.status = 'idle';
+          clonedData.progress = 0;
+        }
+        return {
+          ...n,
+          id: idMap.get(n.id)!,
+          selected: true,
+          position: {
+            x: n.position.x + offsetX,
+            y: n.position.y + offsetY,
+          },
+          data: clonedData,
+        } as AppNode;
+      });
 
       const clonedEdges: Edge[] = edges
         .filter((e) => branchNodeIds.has(e.source) && branchNodeIds.has(e.target))
