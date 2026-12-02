@@ -1,0 +1,87 @@
+import type { Node } from '@xyflow/react';
+
+export type PortType = 'text' | 'image' | 'video';
+
+export type NodeStatus = 'idle' | 'running' | 'completed' | 'error';
+
+export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3';
+
+export type GeneratorModel = 'Flux Dev' | 'Flux Pro' | 'Nano Banana';
+
+export type UpscaleScale = '2x' | '4x';
+
+export interface TextNodeData extends Record<string, unknown> {
+  label: string;
+  text: string;
+  activePresetId?: string;
+}
+
+export interface PromptEnhancerNodeData extends Record<string, unknown> {
+  label: string;
+  enhancedText: string;
+  status: NodeStatus;
+  progress: number;
+  creditCost: number;
+}
+
+export interface MediaUploadNodeData extends Record<string, unknown> {
+  label: string;
+  imageUrl: string | null;
+  fileName: string | null;
+  dimensions?: string;
+  fileSizeLabel?: string;
+}
+
+export interface ImageGeneratorNodeData extends Record<string, unknown> {
+  label: string;
+  aspectRatio: AspectRatio;
+  model: GeneratorModel;
+  outputUrl: string | null;
+  status: NodeStatus;
+  progress: number;
+  creditCost: number;
+}
+
+export interface ImageUpscalerNodeData extends Record<string, unknown> {
+  label: string;
+  scale: UpscaleScale;
+  creativity: number;
+  outputUrl: string | null;
+  status: NodeStatus;
+  progress: number;
+  creditCost: number;
+}
+
+export interface PreviewCompareNodeData extends Record<string, unknown> {
+  label: string;
+}
+
+export interface StickyNoteNodeData extends Record<string, unknown> {
+  label: string;
+  content: string;
+}
+
+export type TextFlowNode = Node<TextNodeData, 'textNode'>;
+export type PromptEnhancerFlowNode = Node<PromptEnhancerNodeData, 'promptEnhancerNode'>;
+export type MediaUploadFlowNode = Node<MediaUploadNodeData, 'mediaUploadNode'>;
+export type ImageGeneratorFlowNode = Node<ImageGeneratorNodeData, 'imageGeneratorNode'>;
+export type ImageUpscalerFlowNode = Node<ImageUpscalerNodeData, 'imageUpscalerNode'>;
+export type PreviewCompareFlowNode = Node<PreviewCompareNodeData, 'previewCompareNode'>;
+export type StickyNoteFlowNode = Node<StickyNoteNodeData, 'stickyNoteNode'>;
+
+export type AppNode =
+  | TextFlowNode
+  | PromptEnhancerFlowNode
+  | MediaUploadFlowNode
+  | ImageGeneratorFlowNode
+  | ImageUpscalerFlowNode
+  | PreviewCompareFlowNode
+  | StickyNoteFlowNode;
+
+export type CustomNodeType = AppNode['type'];
+
+export interface PendingConnection {
+  sourceNodeId: string;
+  sourceHandleId: string | null;
+  sourceHandleType: PortType;
+}
