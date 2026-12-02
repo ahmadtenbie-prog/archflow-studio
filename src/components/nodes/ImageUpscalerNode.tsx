@@ -32,7 +32,7 @@ export function ImageUpscalerNode({
       {/* Scale Selector */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
             Scale Factor
           </span>
           <div className="flex gap-1 nodrag">
@@ -48,8 +48,8 @@ export function ImageUpscalerNode({
                   }}
                   className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#F97316]/15 border-[#F97316] text-[#F97316]'
-                      : 'bg-[#0F0F11] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
+                      : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
                   }`}
                 >
                   {scale}
@@ -63,8 +63,8 @@ export function ImageUpscalerNode({
       {/* Creativity Slider */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider">
-          <span className="text-zinc-500">Detail Creativity</span>
-          <span className="text-zinc-200 tabular-nums">{data.creativity}%</span>
+          <span className="text-[var(--af-text-subtle)]">Detail Creativity</span>
+          <span className="text-[var(--af-text)] tabular-nums">{data.creativity}%</span>
         </div>
         <input
           type="range"
@@ -74,7 +74,7 @@ export function ImageUpscalerNode({
           onChange={(e) =>
             updateNodeData(id, { creativity: Number(e.target.value) })
           }
-          className="nodrag nowheel w-full accent-[#F97316] cursor-pointer h-1.5 bg-zinc-800 rounded-lg"
+          className="nodrag nowheel w-full accent-[var(--af-accent)] cursor-pointer h-1.5 bg-[var(--af-surface-2)] rounded-lg"
         />
       </div>
 
@@ -98,7 +98,7 @@ export function ImageUpscalerNode({
           }
         }}
         title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
-        className={`relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center ${
+        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] aspect-video flex items-center justify-center ${
           data.outputUrl ? 'cursor-zoom-in' : ''
         }`}
       >
@@ -120,13 +120,13 @@ export function ImageUpscalerNode({
                 });
               }}
               title="Open fullscreen Lightbox"
-              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-zinc-950/80 border border-zinc-700/70 text-zinc-200 hover:text-[#F97316] hover:border-[#F97316] transition-colors cursor-pointer"
+              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 border border-white/20 text-zinc-100 hover:text-[var(--af-accent)] hover:border-[var(--af-accent)] transition-colors cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </>
         ) : (
-          <span className="text-[11px] text-zinc-600 px-4 text-center">
+          <span className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center">
             {data.status === 'running'
               ? `Refining ${data.scale} PBR details...`
               : 'Connect an image and click Run'}

@@ -82,15 +82,15 @@ export function SpotlightMenu({
   return (
     <div
       onClick={handleClose}
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-[14vh] px-4"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-start justify-center pt-[14vh] px-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-[#18181B] border border-zinc-700/80 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl overflow-hidden"
       >
         {/* Search Input */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-zinc-800">
-          <Search className="w-4 h-4 text-[#F97316] shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--af-border)]">
+          <Search className="w-4 h-4 text-[var(--af-accent)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -108,12 +108,12 @@ export function SpotlightMenu({
                 ? `Connect ${pendingConnection.sourceHandleType} wire to...`
                 : 'Search nodes to add (Text, Generator, Upscaler, Compare...)'
             }
-            className="w-full bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+            className="w-full bg-transparent text-sm text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none"
           />
           <button
             type="button"
             onClick={handleClose}
-            className="p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+            className="p-1 rounded-md text-[var(--af-text-muted)] hover:text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -122,7 +122,7 @@ export function SpotlightMenu({
         {/* Results */}
         <div className="max-h-80 overflow-y-auto arch-scroll p-2 space-y-1">
           {filteredItems.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-500">
+            <div className="py-8 text-center text-xs text-[var(--af-text-subtle)]">
               No matching nodes found
             </div>
           ) : (
@@ -131,22 +131,22 @@ export function SpotlightMenu({
                 key={item.type}
                 type="button"
                 onClick={() => handleSelect(item.type)}
-                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-zinc-800/80 text-left transition-colors group cursor-pointer"
+                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-[var(--af-surface-2)] text-left transition-colors group cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-[#0F0F11] border border-zinc-800 group-hover:border-[#F97316]/60 flex items-center justify-center shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] group-hover:border-[var(--af-accent)]/60 flex items-center justify-center shrink-0">
                     {NODE_ICONS[item.type]}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-zinc-100">
+                      <span className="text-xs font-semibold text-[var(--af-text)]">
                         {item.title}
                       </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-zinc-800">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--af-surface-2)] text-[var(--af-text-muted)] border border-[var(--af-border)]">
                         {item.category}
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                    <p className="text-[11px] text-[var(--af-text-muted)] truncate mt-0.5">
                       {item.subtitle}
                     </p>
                   </div>
@@ -154,7 +154,7 @@ export function SpotlightMenu({
 
                 <div className="flex items-center gap-2 shrink-0">
                   {item.creditCost !== undefined && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#F97316]/15 text-[#F97316] border border-[#F97316]/30">
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[var(--af-accent)]/15 text-[var(--af-accent)] border border-[var(--af-accent)]/30">
                       {item.creditCost} Cr
                     </span>
                   )}
@@ -171,7 +171,7 @@ export function SpotlightMenu({
                       <span
                         key={out.id}
                         title={`Output: ${out.type}`}
-                        className="w-2 h-2 rounded-full ring-1 ring-white/20"
+                        className="w-2 h-2 rounded-full ring-1 ring-black/15 dark:ring-white/20"
                         style={{ backgroundColor: PORT_COLORS[out.type] }}
                       />
                     ))}
@@ -183,7 +183,7 @@ export function SpotlightMenu({
         </div>
 
         {/* Footer Legend */}
-        <div className="px-4 py-2 border-t border-zinc-800 bg-zinc-900/50 flex items-center justify-between text-[10px] text-zinc-500">
+        <div className="px-4 py-2 border-t border-[var(--af-border)] bg-[var(--af-surface-2)] flex items-center justify-between text-[10px] text-[var(--af-text-muted)]">
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-[#3b82f6]" /> Text

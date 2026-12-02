@@ -4,12 +4,15 @@ import React from 'react';
 import {
   CheckCircle2,
   Coins,
+  CopyPlus,
   Layers,
   Loader2,
   Lock,
+  Moon,
   Play,
   Plus,
   Redo2,
+  Sun,
   Undo2,
   Unlock,
 } from 'lucide-react';
@@ -23,6 +26,8 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
   const setProjectTitle = useWorkflowStore((s) => s.setProjectTitle);
   const saveStatus = useWorkflowStore((s) => s.saveStatus);
+  const theme = useWorkflowStore((s) => s.theme);
+  const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
   const credits = useWorkflowStore((s) => s.credits);
   const maxCredits = useWorkflowStore((s) => s.maxCredits);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
@@ -33,34 +38,38 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
   const futureCount = useWorkflowStore((s) => s.future.length);
   const undo = useWorkflowStore((s) => s.undo);
   const redo = useWorkflowStore((s) => s.redo);
+  const nodes = useWorkflowStore((s) => s.nodes);
+  const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+
+  const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
 
   return (
-    <header className="h-14 shrink-0 border-b border-zinc-800/90 bg-[#18181B]/95 backdrop-blur-md px-4 flex items-center justify-between gap-4 z-30">
+    <header className="h-14 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors">
       {/* Left: Brand + Editable Project Title + Auto-Saved */}
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-[#F97316] text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-500/20">
+          <div className="w-8 h-8 rounded-lg bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center shadow-lg shadow-orange-500/20">
             <Layers className="w-4 h-4 stroke-[2.5]" />
           </div>
-          <span className="hidden sm:inline text-xs font-bold tracking-widest uppercase text-zinc-400">
+          <span className="hidden sm:inline text-xs font-bold tracking-widest uppercase text-[var(--af-text-muted)]">
             ArchFlow
           </span>
         </div>
 
-        <span className="text-zinc-700">/</span>
+        <span className="text-[var(--af-border-strong)]">/</span>
 
         <input
           type="text"
           value={projectTitle}
           onChange={(e) => setProjectTitle(e.target.value)}
           aria-label="Project title"
-          className="bg-transparent border border-transparent hover:border-zinc-700 focus:border-[#F97316] focus:bg-[#0F0F11] rounded-md px-2 py-1 text-sm font-semibold text-zinc-100 focus:outline-none transition-colors w-48 sm:w-64 truncate"
+          className="bg-transparent border border-transparent hover:border-[var(--af-border-strong)] focus:border-[var(--af-accent)] focus:bg-[var(--af-surface-2)] rounded-md px-2 py-1 text-sm font-semibold text-[var(--af-text)] focus:outline-none transition-colors w-44 sm:w-60 truncate"
         />
 
-        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-medium text-zinc-400 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[11px] font-medium text-[var(--af-text-muted)] shrink-0">
           {saveStatus === 'saving' ? (
             <>
-              <Loader2 className="w-3 h-3 text-[#F97316] animate-spin" />
+              <Loader2 className="w-3 h-3 text-[var(--af-accent)] animate-spin" />
               <span>Saving...</span>
             </>
           ) : (
@@ -72,9 +81,21 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
         </div>
       </div>
 
-      {/* Right: Undo/Redo, Quick Add, Credits Badge, Lock Structure, Run All */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        <div className="hidden sm:flex items-center rounded-lg bg-zinc-900 border border-zinc-800 overflow-hidden">
+      {/* Right: Selection Duplicate, Undo/Redo, Theme, Quick Add, Credits, Lock, Run All */}
+      <div className="flex items-center gap-2 shrink-0">
+        {selectedNodeIds.length > 0 && !isStructureLocked && (
+          <button
+            type="button"
+            onClick={() => duplicateBranch(selectedNodeIds)}
+            title="Duplicate selected branch (Ctrl+D)"
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-accent)]/15 border border-[var(--af-accent)]/50 text-xs font-semibold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/25 transition-colors cursor-pointer"
+          >
+            <CopyPlus className="w-3.5 h-3.5" />
+            <span>Duplicate Branch</span>
+          </button>
+        )}
+
+        <div className="hidden sm:flex items-center rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] overflow-hidden">
           <button
             type="button"
             disabled={pastCount === 0}
@@ -82,13 +103,13 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
             title="Undo (Ctrl+Z)"
             className={`p-1.5 transition-colors ${
               pastCount === 0
-                ? 'text-zinc-700 cursor-not-allowed'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer'
+                ? 'text-[var(--af-border-strong)] cursor-not-allowed'
+                : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)] hover:bg-[var(--af-surface)] cursor-pointer'
             }`}
           >
             <Undo2 className="w-3.5 h-3.5" />
           </button>
-          <span className="w-px h-4 bg-zinc-800" />
+          <span className="w-px h-4 bg-[var(--af-border)]" />
           <button
             type="button"
             disabled={futureCount === 0}
@@ -96,22 +117,38 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
             title="Redo (Ctrl+Y)"
             className={`p-1.5 transition-colors ${
               futureCount === 0
-                ? 'text-zinc-700 cursor-not-allowed'
-                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer'
+                ? 'text-[var(--af-border-strong)] cursor-not-allowed'
+                : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)] hover:bg-[var(--af-surface)] cursor-pointer'
             }`}
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        {/* Theme Toggle */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label="Toggle Light or Dark theme"
+          title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode (Ctrl+Shift+L)`}
+          className="p-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-accent)] transition-colors cursor-pointer"
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-4 h-4" />
+          ) : (
+            <Moon className="w-4 h-4" />
+          )}
+        </button>
+
         <button
           type="button"
           onClick={onOpenSpotlight}
           title="Quick-Add Node (Space)"
-          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-300 transition-colors cursor-pointer"
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+          <Plus className="w-3.5 h-3.5 text-[var(--af-accent)]" />
           <span>Add Node</span>
-          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-semibold bg-zinc-800 text-zinc-400 rounded">
+          <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-semibold bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] rounded">
             Space
           </kbd>
         </button>
@@ -119,9 +156,9 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
         {/* Student Credits Badge */}
         <div
           title="Student Mock Credits"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 tabular-nums"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold text-[var(--af-text)] tabular-nums"
         >
-          <Coins className="w-3.5 h-3.5 text-[#F97316]" />
+          <Coins className="w-3.5 h-3.5 text-[var(--af-accent)]" />
           <span>
             {credits} / {maxCredits} Credits
           </span>
@@ -135,8 +172,8 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
           title="Lock Structure (prevents deleting nodes or wires while allowing edits)"
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
             isStructureLocked
-              ? 'bg-[#F97316]/15 border-[#F97316] text-[#F97316]'
-              : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+              ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
+              : 'bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text)]'
           }`}
         >
           {isStructureLocked ? (
@@ -144,7 +181,7 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
           ) : (
             <Unlock className="w-3.5 h-3.5" />
           )}
-          <span className="hidden lg:inline">
+          <span className="hidden xl:inline">
             {isStructureLocked ? 'Structure Locked' : 'Lock Structure'}
           </span>
         </button>
@@ -156,8 +193,8 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
           onClick={runAll}
           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
             isRunningAll
-              ? 'bg-[#F97316]/30 text-[#F97316] cursor-not-allowed'
-              : 'bg-[#F97316] hover:bg-orange-500 text-zinc-950 shadow-lg shadow-orange-500/20'
+              ? 'bg-[var(--af-accent)]/30 text-[var(--af-accent)] cursor-not-allowed'
+              : 'bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] shadow-lg shadow-orange-500/20'
           }`}
         >
           {isRunningAll ? (

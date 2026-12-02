@@ -47,14 +47,14 @@ export function TypedHandle({
           width: 13,
           height: 13,
           backgroundColor: color,
-          border: '2.5px solid #18181B',
+          border: '2.5px solid var(--af-surface)',
           boxShadow: `0 0 0 1px ${color}66`,
           pointerEvents: 'auto',
         }}
       />
       {label && (
         <span
-          className={`absolute top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider uppercase rounded bg-[#18181B]/90 border border-zinc-800 text-zinc-400 whitespace-nowrap shadow-sm ${
+          className={`absolute top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider uppercase rounded bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] whitespace-nowrap shadow-sm ${
             isLeft ? 'right-4' : 'left-4'
           }`}
         >

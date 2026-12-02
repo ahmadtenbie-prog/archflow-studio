@@ -64,7 +64,7 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
       ref={menuRef}
       style={{ top: menu.y, left: menu.x }}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 w-52 rounded-xl bg-[#18181B] border border-zinc-700/80 shadow-2xl py-1.5 backdrop-blur-md"
+      className="fixed z-50 w-52 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl py-1.5 backdrop-blur-md"
     >
       <button
         type="button"
@@ -75,15 +75,15 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
         }}
         className={`w-full flex items-center justify-between px-3 py-2 text-xs transition-colors ${
           isStructureLocked
-            ? 'text-zinc-600 cursor-not-allowed'
-            : 'text-zinc-200 hover:bg-zinc-800 hover:text-white cursor-pointer'
+            ? 'text-[var(--af-text-subtle)] cursor-not-allowed'
+            : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer'
         }`}
       >
-        <span className="flex items-center gap-2">
-          <CopyPlus className="w-3.5 h-3.5 text-[#F97316]" />
+        <span className="flex items-center gap-2 font-medium">
+          <CopyPlus className="w-3.5 h-3.5 text-[var(--af-accent)]" />
           <span>Duplicate Branch</span>
         </span>
-        <kbd className="text-[10px] text-zinc-500">Ctrl+D</kbd>
+        <kbd className="text-[10px] text-[var(--af-text-subtle)]">Ctrl+D</kbd>
       </button>
 
       {isExecutable && (
@@ -93,14 +93,14 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
             runNode(menu.nodeId);
             onClose();
           }}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
+          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-[var(--af-text)] hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
         >
-          <Play className="w-3.5 h-3.5 text-emerald-400 fill-current" />
+          <Play className="w-3.5 h-3.5 text-emerald-500 fill-current" />
           <span>Run Node</span>
         </button>
       )}
 
-      <div className="my-1 border-t border-zinc-800" />
+      <div className="my-1 border-t border-[var(--af-border)]" />
 
       <button
         type="button"
@@ -111,15 +111,15 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
         }}
         className={`w-full flex items-center justify-between px-3 py-2 text-xs transition-colors ${
           isStructureLocked
-            ? 'text-zinc-600 cursor-not-allowed'
-            : 'text-red-400 hover:bg-red-950/50 hover:text-red-300 cursor-pointer'
+            ? 'text-[var(--af-text-subtle)] cursor-not-allowed'
+            : 'text-red-500 hover:bg-red-500/10 cursor-pointer'
         }`}
       >
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2 font-medium">
           <Trash2 className="w-3.5 h-3.5" />
           <span>Delete</span>
         </span>
-        <kbd className="text-[10px] text-zinc-500">Del</kbd>
+        <kbd className="text-[10px] text-[var(--af-text-subtle)]">Del</kbd>
       </button>
     </div>
   );

@@ -26,11 +26,11 @@ export function PromptEnhancerNode({
       widthClass="w-[300px]"
       accentDotColor={PORT_COLORS.text}
     >
-      <div className="rounded-lg bg-[#0F0F11] border border-zinc-800/80 p-2.5 space-y-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+      <div className="rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] p-2.5 space-y-1">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
           Incoming Prompt
         </div>
-        <p className="text-[11px] text-zinc-400 line-clamp-2 leading-relaxed">
+        <p className="text-[11px] text-[var(--af-text-muted)] line-clamp-2 leading-relaxed">
           {upstreamText || 'Connect a Text Prompt node to enhance...'}
         </p>
       </div>
@@ -44,11 +44,11 @@ export function PromptEnhancerNode({
       />
 
       {data.enhancedText && (
-        <div className="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2.5 space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+        <div className="rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] p-2.5 space-y-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-blue-500">
             Enhanced Output
           </div>
-          <p className="nodrag nowheel arch-scroll max-h-24 overflow-y-auto text-[11px] text-zinc-200 leading-relaxed select-text">
+          <p className="nodrag nowheel arch-scroll max-h-24 overflow-y-auto text-[11px] text-[var(--af-text)] leading-relaxed select-text">
             {data.enhancedText}
           </p>
         </div>

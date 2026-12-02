@@ -85,10 +85,10 @@ export function PreviewCompareNode({
           setIsDragging(false);
           e.currentTarget.releasePointerCapture(e.pointerId);
         }}
-        className="nodrag nowheel relative w-full aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] select-none cursor-ew-resize"
+        className="nodrag nowheel relative w-full aspect-video rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] select-none cursor-ew-resize"
       >
         {!hasAnyImage ? (
-          <div className="w-full h-full flex items-center justify-center text-[11px] text-zinc-600 px-6 text-center">
+          <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--af-text-subtle)] px-6 text-center">
             Connect Original and Enhanced images to compare
           </div>
         ) : (
@@ -103,7 +103,7 @@ export function PreviewCompareNode({
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (
-              <div className="absolute inset-0 flex items-center justify-end pr-6 bg-zinc-900/60 text-[11px] text-zinc-500">
+              <div className="absolute inset-0 flex items-center justify-end pr-6 bg-[var(--af-surface-2)] text-[11px] text-[var(--af-text-subtle)]">
                 Waiting for Enhanced image...
               </div>
             )}
@@ -122,26 +122,26 @@ export function PreviewCompareNode({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-start pl-6 bg-zinc-900/90 text-[11px] text-zinc-500">
+                <div className="w-full h-full flex items-center justify-start pl-6 bg-[var(--af-surface-2)] text-[11px] text-[var(--af-text-subtle)]">
                   Waiting for Original image...
                 </div>
               )}
             </div>
 
             {/* Labels */}
-            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-zinc-950/75 border border-zinc-800 text-[10px] font-semibold uppercase tracking-wider text-zinc-300 pointer-events-none">
+            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 text-[10px] font-semibold uppercase tracking-wider text-zinc-200 pointer-events-none">
               Before
             </span>
-            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-zinc-950/75 border border-zinc-800 text-[10px] font-semibold uppercase tracking-wider text-[#F97316] pointer-events-none">
+            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 text-[10px] font-semibold uppercase tracking-wider text-[#F97316] pointer-events-none">
               After
             </span>
 
             {/* Vertical Divider + Handle */}
             <div
               style={{ left: `${splitPercent}%` }}
-              className="absolute top-0 bottom-0 -translate-x-1/2 w-0.5 bg-[#F97316] shadow-[0_0_10px_rgba(249,115,22,0.8)] pointer-events-none"
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-0.5 bg-[var(--af-accent)] shadow-[0_0_10px_rgba(249,115,22,0.8)] pointer-events-none"
             >
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#F97316] text-zinc-950 flex items-center justify-center shadow-lg border-2 border-zinc-950">
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center shadow-lg border-2 border-[var(--af-surface)]">
                 <MoveHorizontal className="w-3.5 h-3.5" />
               </div>
             </div>
@@ -152,7 +152,7 @@ export function PreviewCompareNode({
       {/* Footer Slider + Download */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-1">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
             Split
           </span>
           <input
@@ -162,9 +162,9 @@ export function PreviewCompareNode({
             value={splitPercent}
             onChange={(e) => setSplitPercent(Number(e.target.value))}
             aria-label="Before and After split percentage"
-            className="nodrag nowheel flex-1 accent-[#F97316] cursor-pointer h-1.5 bg-zinc-800 rounded-lg"
+            className="nodrag nowheel flex-1 accent-[var(--af-accent)] cursor-pointer h-1.5 bg-[var(--af-surface-2)] rounded-lg"
           />
-          <span className="text-[10px] font-semibold tabular-nums text-zinc-400 w-8 text-right">
+          <span className="text-[10px] font-semibold tabular-nums text-[var(--af-text-muted)] w-8 text-right">
             {splitPercent}%
           </span>
         </div>
@@ -175,8 +175,8 @@ export function PreviewCompareNode({
           onClick={handleDownload}
           className={`nodrag flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             hasAnyImage
-              ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700'
-              : 'bg-zinc-900 text-zinc-600 border border-zinc-800 cursor-not-allowed'
+              ? 'bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] text-[var(--af-text)] border border-[var(--af-border-strong)]'
+              : 'bg-[var(--af-surface-2)] text-[var(--af-text-subtle)] border border-[var(--af-border)] cursor-not-allowed opacity-60'
           }`}
         >
           <Download className="w-3.5 h-3.5" />

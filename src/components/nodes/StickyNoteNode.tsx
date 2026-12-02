@@ -17,18 +17,23 @@ export function StickyNoteNode({
 
   return (
     <div
-      className={`w-[320px] rounded-xl bg-amber-300/95 text-zinc-900 shadow-2xl border transition-all ${
+      className={`w-[320px] rounded-xl bg-[var(--af-sticky-bg)] text-[var(--af-sticky-text)] shadow-xl border transition-all ${
         selected
-          ? 'border-[#F97316] ring-2 ring-[#F97316]/50'
-          : 'border-amber-400/80'
+          ? 'border-[var(--af-accent)] ring-2 ring-[var(--af-accent)]/50'
+          : 'border-[var(--af-sticky-border)]'
       }`}
     >
-      <div className="flex items-center justify-between px-3.5 py-2 border-b border-amber-400/60">
-        <div className="flex items-center gap-1.5">
-          <StickyNote className="w-3.5 h-3.5 text-amber-900" />
-          <span className="text-xs font-bold tracking-wide text-amber-950">
-            {data.label || 'Sticky Note'}
-          </span>
+      <div className="flex items-center justify-between px-3.5 py-2 border-b border-amber-500/40">
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+          <StickyNote className="w-3.5 h-3.5 text-amber-900 shrink-0" />
+          <input
+            type="text"
+            value={data.label}
+            onChange={(e) => updateNodeData(id, { label: e.target.value })}
+            aria-label="Note or branch label"
+            className="nodrag nowheel w-full bg-transparent text-xs font-bold tracking-wide text-amber-950 focus:outline-none focus:underline truncate"
+            placeholder="Variant / Note title..."
+          />
         </div>
         {!isStructureLocked && (
           <button
@@ -51,8 +56,8 @@ export function StickyNoteNode({
           rows={6}
           value={data.content}
           onChange={(e) => updateNodeData(id, { content: e.target.value })}
-          className="nodrag nowheel arch-scroll w-full bg-transparent text-xs leading-relaxed font-medium text-zinc-900 placeholder:text-amber-800/60 focus:outline-none resize-none select-text"
-          placeholder="Write architectural workflow notes..."
+          className="nodrag nowheel arch-scroll w-full bg-transparent text-xs leading-relaxed font-medium text-amber-950 placeholder:text-amber-800/60 focus:outline-none resize-none select-text"
+          placeholder="Write architectural workflow notes or branch label..."
         />
       </div>
     </div>

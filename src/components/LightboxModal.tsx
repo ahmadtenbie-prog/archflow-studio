@@ -22,21 +22,21 @@ export function LightboxModal() {
   return (
     <div
       onClick={() => setLightboxImage(null)}
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl rounded-2xl bg-[#18181B] border border-zinc-800 shadow-2xl overflow-hidden"
+        className="w-full max-w-5xl rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-3 border-b border-zinc-800">
-          <span className="text-sm font-semibold text-zinc-100">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--af-border)]">
+          <span className="text-sm font-semibold text-[var(--af-text)]">
             {lightboxImage.title}
           </span>
           <div className="flex items-center gap-2">
             <a
               href={lightboxImage.url}
               download="archflow-render.jpg"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-100 transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] border border-[var(--af-border)] text-xs font-semibold text-[var(--af-text)] transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download</span>
@@ -44,14 +44,14 @@ export function LightboxModal() {
             <button
               type="button"
               onClick={() => setLightboxImage(null)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--af-text-muted)] hover:text-[var(--af-text)] hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="bg-[#0F0F11] flex items-center justify-center p-4 max-h-[80vh]">
+        <div className="bg-[var(--af-surface-2)] flex items-center justify-center p-4 max-h-[80vh]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={lightboxImage.url}

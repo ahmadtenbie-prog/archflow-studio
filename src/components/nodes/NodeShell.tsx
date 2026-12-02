@@ -29,21 +29,21 @@ export function NodeShell({
 
   return (
     <div
-      className={`relative ${widthClass} rounded-xl bg-[#18181B] border transition-all duration-150 shadow-2xl ${
+      className={`relative ${widthClass} rounded-xl bg-[var(--af-surface)] border transition-all duration-150 shadow-xl ${
         selected
-          ? 'border-[#F97316] ring-2 ring-[#F97316]/30'
-          : 'border-zinc-800 hover:border-zinc-700'
+          ? 'border-[var(--af-accent)] ring-2 ring-[var(--af-accent)]/30'
+          : 'border-[var(--af-border)] hover:border-[var(--af-border-strong)]'
       }`}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-zinc-800/90 bg-zinc-900/60 rounded-t-xl">
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] rounded-t-xl">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className="w-2 h-2 rounded-full shrink-0"
             style={{ backgroundColor: accentDotColor }}
           />
-          <span className="text-zinc-400 shrink-0">{icon}</span>
-          <span className="text-xs font-semibold tracking-wide text-zinc-100 truncate">
+          <span className="text-[var(--af-text-muted)] shrink-0">{icon}</span>
+          <span className="text-xs font-semibold tracking-wide text-[var(--af-text)] truncate">
             {title}
           </span>
         </div>
@@ -56,7 +56,7 @@ export function NodeShell({
               deleteNode(id);
             }}
             title="Delete node"
-            className="nodrag p-1 rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="nodrag p-1 rounded-md text-[var(--af-text-subtle)] hover:text-red-500 hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -97,8 +97,8 @@ export function NodeRunButton({
         }}
         className={`nodrag w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
           isRunning
-            ? 'bg-[#F97316]/20 text-[#F97316] border border-[#F97316]/40 cursor-not-allowed'
-            : 'bg-[#F97316] hover:bg-orange-500 active:scale-[0.99] text-zinc-950 shadow-lg shadow-orange-500/15'
+            ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] border border-[var(--af-accent)]/40 cursor-not-allowed'
+            : 'bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] active:scale-[0.99] text-[var(--af-accent-contrast)] shadow-lg shadow-orange-500/15'
         }`}
       >
         <span className="flex items-center gap-1.5">
@@ -112,8 +112,8 @@ export function NodeRunButton({
         <span
           className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
             isRunning
-              ? 'bg-[#F97316]/20 text-[#F97316]'
-              : 'bg-zinc-950/20 text-zinc-950'
+              ? 'bg-[var(--af-accent)]/20 text-[var(--af-accent)]'
+              : 'bg-black/15 text-[var(--af-accent-contrast)]'
           }`}
         >
           {creditCost} {creditCost === 1 ? 'Credit' : 'Credits'}
@@ -122,10 +122,10 @@ export function NodeRunButton({
 
       {/* Progress Bar */}
       {(isRunning || (status === 'completed' && progress > 0)) && (
-        <div className="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+        <div className="w-full h-1.5 bg-[var(--af-surface-2)] rounded-full overflow-hidden">
           <div
             className={`h-full transition-all duration-75 rounded-full ${
-              status === 'completed' ? 'bg-emerald-500' : 'bg-[#F97316]'
+              status === 'completed' ? 'bg-emerald-500' : 'bg-[var(--af-accent)]'
             }`}
             style={{ width: `${progress}%` }}
           />

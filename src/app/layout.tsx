@@ -30,7 +30,7 @@ export default function RootLayout({
       lang="en"
       className={`${montserrat.variable} ${cairo.variable} dark h-full antialiased`}
     >
-      <body className="h-full bg-[#0F0F11] text-zinc-100 font-sans overflow-hidden select-none">
+      <body className="h-full bg-[var(--af-canvas-bg)] text-[var(--af-text)] font-sans overflow-hidden select-none transition-colors duration-150">
         {children}
       </body>
     </html>

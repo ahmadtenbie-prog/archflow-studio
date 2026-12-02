@@ -25,6 +25,7 @@ interface ToastState {
 interface WorkflowState {
   projectTitle: string;
   saveStatus: 'saved' | 'saving';
+  theme: 'dark' | 'light';
   credits: number;
   maxCredits: number;
   isStructureLocked: boolean;
@@ -37,6 +38,8 @@ interface WorkflowState {
   isRunningAll: boolean;
 
   setProjectTitle: (title: string) => void;
+  setTheme: (theme: 'dark' | 'light') => void;
+  toggleTheme: () => void;
   toggleStructureLock: () => void;
   setLightboxImage: (payload: { url: string; title: string } | null) => void;
   showToast: (text: string, type?: 'info' | 'error' | 'success') => void;
@@ -68,6 +71,7 @@ interface WorkflowState {
   ) => string | null;
   duplicateBranch: (seedNodeIds: string[]) => void;
   deleteNode: (nodeId: string) => void;
+  deleteEdge: (edgeId: string) => void;
 
   getUpstreamText: (nodeId: string, targetHandleId?: string) => string | null;
   getUpstreamImage: (nodeId: string, targetHandleId?: string) => string | null;
@@ -139,6 +143,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
   return {
     projectTitle: 'Desert Villa — Concept Workflow',
     saveStatus: 'saved',
+    theme: 'dark',
     credits: 50,
     maxCredits: 50,
     isStructureLocked: false,
@@ -149,6 +154,30 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     lightboxImage: null,
     toast: null,
     isRunningAll: false,
+
+    setTheme: (theme) => {
+      set({ theme });
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.documentElement.dataset.theme = theme;
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('archflow-theme', theme);
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+
+    toggleTheme: () => {
+      const next = get().theme === 'dark' ? 'light' : 'dark';
+      get().setTheme(next);
+      get().showToast(
+        next === 'dark' ? 'Switched to Dark Mode' : 'Switched to Light Mode',
+        'info'
+      );
+    },
 
     pushHistory: () => {
       const { nodes, edges, past } = get();
@@ -335,7 +364,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       const newEdge: Edge = {
         ...connection,
         id: `e-${connection.source}-${connection.sourceHandle ?? 'out'}-${connection.target}-${connection.targetHandle ?? 'in'}-${Date.now()}`,
-        type: 'default',
+        type: 'workflowEdge',
         style: { stroke, strokeWidth: 2 },
       } as Edge;
 
@@ -506,6 +535,20 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       set({
         nodes: get().nodes.filter((n) => n.id !== nodeId),
         edges: get().edges.filter((e) => e.source !== nodeId && e.target !== nodeId),
+      });
+      triggerAutoSave();
+    },
+
+    deleteEdge: (edgeId) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — cannot delete connections', 'error');
+        return;
+      }
+      const exists = get().edges.some((e) => e.id === edgeId);
+      if (!exists) return;
+      get().pushHistory();
+      set({
+        edges: get().edges.filter((e) => e.id !== edgeId),
       });
       triggerAutoSave();
     },

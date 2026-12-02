@@ -99,12 +99,12 @@ export function MediaUploadNode({
               }
             }}
             title="Double-click to open Lightbox"
-            className="relative group rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] cursor-zoom-in"
+            className="relative group rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] cursor-zoom-in"
           >
             {imgError ? (
-              <div className="w-full h-36 flex flex-col items-center justify-center px-3 text-center text-[11px] text-zinc-400">
+              <div className="w-full h-36 flex flex-col items-center justify-center px-3 text-center text-[11px] text-[var(--af-text-muted)]">
                 <span>External image blocked hotlinking.</span>
-                <span className="text-[10px] text-zinc-500 mt-0.5">
+                <span className="text-[10px] text-[var(--af-text-subtle)] mt-0.5">
                   Drop a local file or copy image data instead.
                 </span>
               </div>
@@ -122,13 +122,13 @@ export function MediaUploadNode({
               type="button"
               onClick={handleClear}
               title="Remove image"
-              className="nodrag absolute top-1.5 right-1.5 p-1 rounded-md bg-zinc-950/80 text-zinc-300 hover:text-white hover:bg-red-500/80 transition-colors cursor-pointer"
+              className="nodrag absolute top-1.5 right-1.5 p-1 rounded-md bg-black/75 text-zinc-200 hover:text-white hover:bg-red-500/90 transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex items-center justify-between text-[10px] text-zinc-400">
-            <span className="truncate max-w-[150px] font-medium text-zinc-300">
+          <div className="flex items-center justify-between text-[10px] text-[var(--af-text-muted)]">
+            <span className="truncate max-w-[150px] font-medium text-[var(--af-text)]">
               {data.fileName}
             </span>
             <span>
@@ -155,23 +155,23 @@ export function MediaUploadNode({
           }}
           className={`nodrag flex flex-col items-center justify-center gap-2 h-32 rounded-lg border-2 border-dashed transition-colors cursor-pointer ${
             isDragging
-              ? 'border-[#F97316] bg-[#F97316]/10'
-              : 'border-zinc-800 bg-[#0F0F11] hover:border-zinc-600'
+              ? 'border-[var(--af-accent)] bg-[var(--af-accent)]/10'
+              : 'border-[var(--af-border-strong)] bg-[var(--af-surface-2)] hover:border-[var(--af-text-subtle)]'
           }`}
         >
           {isCompressing ? (
             <>
-              <Loader2 className="w-5 h-5 text-[#F97316] animate-spin" />
-              <span className="text-[11px] text-zinc-400">Resizing ≤1536px...</span>
+              <Loader2 className="w-5 h-5 text-[var(--af-accent)] animate-spin" />
+              <span className="text-[11px] text-[var(--af-text-muted)]">Resizing ≤1536px...</span>
             </>
           ) : (
             <>
-              <Upload className="w-5 h-5 text-zinc-500" />
+              <Upload className="w-5 h-5 text-[var(--af-text-subtle)]" />
               <div className="text-center px-3">
-                <p className="text-xs font-medium text-zinc-300">
+                <p className="text-xs font-medium text-[var(--af-text)]">
                   Drop sketch or photo
                 </p>
-                <p className="text-[10px] text-zinc-500 mt-0.5">
+                <p className="text-[10px] text-[var(--af-text-subtle)] mt-0.5">
                   Auto-resized to max 1536px (Object URL)
                 </p>
               </div>

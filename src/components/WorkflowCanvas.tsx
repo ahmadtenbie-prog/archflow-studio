@@ -40,6 +40,11 @@ import {
   NodeContextMenu,
   type NodeContextMenuState,
 } from './NodeContextMenu';
+import {
+  EdgeContextMenu,
+  type EdgeContextMenuState,
+} from './EdgeContextMenu';
+import { WorkflowEdge } from './WorkflowEdge';
 
 const emptySubscribe = () => () => {};
 
@@ -58,9 +63,12 @@ function CanvasInner() {
   const addNode = useWorkflowStore((s) => s.addNode);
   const addMediaNode = useWorkflowStore((s) => s.addMediaNode);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+  const deleteEdge = useWorkflowStore((s) => s.deleteEdge);
   const pushHistory = useWorkflowStore((s) => s.pushHistory);
   const undo = useWorkflowStore((s) => s.undo);
   const redo = useWorkflowStore((s) => s.redo);
+  const setTheme = useWorkflowStore((s) => s.setTheme);
+  const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
   const showToast = useWorkflowStore((s) => s.showToast);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const toast = useWorkflowStore((s) => s.toast);
@@ -76,8 +84,21 @@ function CanvasInner() {
   const [pendingConnection, setPendingConnection] =
     useState<PendingConnection | null>(null);
   const [nodeMenu, setNodeMenu] = useState<NodeContextMenuState | null>(null);
+  const [edgeMenu, setEdgeMenu] = useState<EdgeContextMenuState | null>(null);
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
+
+  // Sync persisted theme from localStorage after mount without SSR hydration mismatch
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('archflow-theme');
+      if (saved === 'light' || saved === 'dark') {
+        setTheme(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [setTheme]);
 
   const nodeTypes = useMemo(
     () => ({
@@ -88,6 +109,13 @@ function CanvasInner() {
       imageUpscalerNode: ImageUpscalerNode,
       previewCompareNode: PreviewCompareNode,
       stickyNoteNode: StickyNoteNode,
+    }),
+    []
+  );
+
+  const edgeTypes = useMemo(
+    () => ({
+      workflowEdge: WorkflowEdge,
     }),
     []
   );
@@ -104,6 +132,7 @@ function CanvasInner() {
 
   const openSpotlightAtCenter = useCallback(() => {
     setNodeMenu(null);
+    setEdgeMenu(null);
     setPendingConnection(null);
     setSpotlightPosition(getViewportCenterFlow());
     setSpotlightOpen(true);
@@ -120,12 +149,18 @@ function CanvasInner() {
     );
   };
 
-  // Global keyboard shortcuts: Space (Spotlight), Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Y/Shift+Z (Redo), Ctrl/Cmd+D (Duplicate Branch)
+  // Global keyboard shortcuts: Space (Spotlight), Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Y/Shift+Z (Redo), Ctrl/Cmd+D (Duplicate Branch), Ctrl/Cmd+Shift+L (Theme)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
 
       const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        toggleTheme();
+        return;
+      }
 
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -164,7 +199,15 @@ function CanvasInner() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [spotlightOpen, openSpotlightAtCenter, undo, redo, duplicateBranch, showToast]);
+  }, [
+    spotlightOpen,
+    openSpotlightAtCenter,
+    undo,
+    redo,
+    duplicateBranch,
+    toggleTheme,
+    showToast,
+  ]);
 
   const spawnImageFromUrl = useCallback(
     (rawUrl: string, position: XYPosition) => {
@@ -367,7 +410,7 @@ function CanvasInner() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#0F0F11] overflow-hidden">
+    <div className="flex flex-col h-screen w-screen bg-[var(--af-canvas-bg)] overflow-hidden transition-colors duration-150">
       <TopNavBar onOpenSpotlight={openSpotlightAtCenter} />
 
       <div
@@ -383,16 +426,22 @@ function CanvasInner() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            defaultEdgeOptions={{ type: 'workflowEdge' }}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onConnectStart={handleConnectStart}
             onConnectEnd={handleConnectEnd}
             onNodeDragStart={() => pushHistory()}
-            onPaneClick={() => setNodeMenu(null)}
+            onPaneClick={() => {
+              setNodeMenu(null);
+              setEdgeMenu(null);
+            }}
             onPaneContextMenu={(e) => {
               e.preventDefault();
               setNodeMenu(null);
+              setEdgeMenu(null);
               setPendingConnection(null);
               setSpotlightPosition(
                 screenToFlowPosition({ x: e.clientX, y: e.clientY })
@@ -402,8 +451,26 @@ function CanvasInner() {
             onNodeContextMenu={(e, node) => {
               e.preventDefault();
               setSpotlightOpen(false);
+              setEdgeMenu(null);
               setNodeMenu({
                 nodeId: node.id,
+                x: e.clientX,
+                y: e.clientY,
+              });
+            }}
+            onEdgeClick={(e, edge) => {
+              if (e.altKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                deleteEdge(edge.id);
+              }
+            }}
+            onEdgeContextMenu={(e, edge) => {
+              e.preventDefault();
+              setSpotlightOpen(false);
+              setNodeMenu(null);
+              setEdgeMenu({
+                edgeId: edge.id,
                 x: e.clientX,
                 y: e.clientY,
               });
@@ -421,13 +488,13 @@ function CanvasInner() {
             maxZoom={2}
             proOptions={{ hideAttribution: true }}
             style={{ width: '100%', height: '100%' }}
-            className="bg-[#0F0F11]"
+            className="bg-[var(--af-canvas-bg)]"
           >
             <Background
               variant={BackgroundVariant.Dots}
               gap={24}
               size={1.4}
-              color="#27272a"
+              color="var(--af-dot-color)"
             />
 
             <Controls position="bottom-left" showInteractive={false} />
@@ -442,13 +509,13 @@ function CanvasInner() {
                   return PORT_COLORS.text;
                 return PORT_COLORS.image;
               }}
-              maskColor="rgba(15, 15, 17, 0.72)"
+              maskColor="var(--af-minimap-mask)"
             />
           </ReactFlow>
         )}
 
         {/* Port Type Legend & Fit View Quick Pill */}
-        <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[#18181B]/90 border border-zinc-800 backdrop-blur-md text-[11px] text-zinc-400 shadow-xl">
+        <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] backdrop-blur-md text-[11px] text-[var(--af-text-muted)] shadow-xl">
           <span className="flex items-center gap-1.5">
             <span
               className="w-2.5 h-2.5 rounded-full"
@@ -470,11 +537,11 @@ function CanvasInner() {
             />
             Video
           </span>
-          <span className="h-3 w-px bg-zinc-800" />
+          <span className="h-3 w-px bg-[var(--af-border)]" />
           <button
             type="button"
             onClick={() => fitView({ padding: 0.16, duration: 300 })}
-            className="flex items-center gap-1 text-zinc-300 hover:text-[#F97316] transition-colors cursor-pointer"
+            className="flex items-center gap-1 text-[var(--af-text)] hover:text-[var(--af-accent)] transition-colors cursor-pointer"
           >
             <Maximize className="w-3 h-3" />
             <span>Fit View</span>
@@ -487,10 +554,10 @@ function CanvasInner() {
             <div
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border shadow-2xl text-xs font-medium backdrop-blur-md ${
                 toast.type === 'error'
-                  ? 'bg-red-950/90 border-red-700/70 text-red-200'
+                  ? 'bg-red-950/90 border-red-700/70 text-red-100'
                   : toast.type === 'success'
-                  ? 'bg-emerald-950/90 border-emerald-700/70 text-emerald-200'
-                  : 'bg-[#18181B]/95 border-zinc-700 text-zinc-100'
+                  ? 'bg-emerald-950/90 border-emerald-700/70 text-emerald-100'
+                  : 'bg-[var(--af-surface)] border-[var(--af-border-strong)] text-[var(--af-text)]'
               }`}
             >
               {toast.type === 'error' ? (
@@ -498,7 +565,7 @@ function CanvasInner() {
               ) : toast.type === 'success' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : (
-                <Info className="w-4 h-4 text-[#F97316] shrink-0" />
+                <Info className="w-4 h-4 text-[var(--af-accent)] shrink-0" />
               )}
               <span>{toast.text}</span>
             </div>
@@ -517,6 +584,7 @@ function CanvasInner() {
       />
 
       <NodeContextMenu menu={nodeMenu} onClose={() => setNodeMenu(null)} />
+      <EdgeContextMenu menu={edgeMenu} onClose={() => setEdgeMenu(null)} />
       <LightboxModal />
     </div>
   );

@@ -84,7 +84,7 @@ export function ImageGeneratorNode({
       {/* Controls Grid */}
       <div className="grid grid-cols-2 gap-2.5">
         <div ref={ratioMenuRef} className="relative space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
             Aspect Ratio
           </label>
           <button
@@ -93,17 +93,17 @@ export function ImageGeneratorNode({
               e.stopPropagation();
               setRatioMenuOpen((v) => !v);
             }}
-            className="nodrag nowheel w-full flex items-center justify-between rounded-lg bg-[#0F0F11] border border-zinc-800 hover:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-[#F97316] cursor-pointer"
+            className="nodrag nowheel w-full flex items-center justify-between rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] hover:border-[var(--af-border-strong)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
           >
-            <span className="flex items-center gap-2 text-zinc-200">
+            <span className="flex items-center gap-2 text-[var(--af-text)]">
               <AspectRatioFrameIcon ratio={data.aspectRatio} />
               <span>{data.aspectRatio}</span>
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--af-text-subtle)]" />
           </button>
 
           {ratioMenuOpen && (
-            <div className="nodrag nowheel absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[#18181B] border border-zinc-700 shadow-2xl py-1">
+            <div className="nodrag nowheel absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl py-1">
               {ASPECT_RATIO_OPTIONS.map((opt) => {
                 const active = data.aspectRatio === opt.value;
                 return (
@@ -117,8 +117,8 @@ export function ImageGeneratorNode({
                     }}
                     className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#F97316]/15 text-[#F97316] font-semibold'
-                        : 'text-zinc-300 hover:bg-zinc-800'
+                        ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] font-semibold'
+                        : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)]'
                     }`}
                   >
                     <AspectRatioFrameIcon ratio={opt.value} />
@@ -131,7 +131,7 @@ export function ImageGeneratorNode({
         </div>
 
         <div className="space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
             Model
           </label>
           <select
@@ -139,7 +139,7 @@ export function ImageGeneratorNode({
             onChange={(e) =>
               updateNodeData(id, { model: e.target.value as GeneratorModel })
             }
-            className="nodrag nowheel w-full rounded-lg bg-[#0F0F11] border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-[#F97316] cursor-pointer"
+            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
           >
             {MODELS.map((model) => (
               <option key={model} value={model}>
@@ -165,7 +165,7 @@ export function ImageGeneratorNode({
           openLightbox();
         }}
         title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
-        className={`relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center ${
+        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] aspect-video flex items-center justify-center ${
           data.outputUrl ? 'cursor-zoom-in' : ''
         }`}
       >
@@ -184,13 +184,13 @@ export function ImageGeneratorNode({
                 openLightbox();
               }}
               title="Open fullscreen Lightbox"
-              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-zinc-950/80 border border-zinc-700/70 text-zinc-200 hover:text-[#F97316] hover:border-[#F97316] transition-colors cursor-pointer"
+              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 border border-white/20 text-zinc-100 hover:text-[var(--af-accent)] hover:border-[var(--af-accent)] transition-colors cursor-pointer"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
           </>
         ) : (
-          <span className="text-[11px] text-zinc-600 px-4 text-center">
+          <span className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center">
             {data.status === 'running'
               ? 'Synthesizing architectural render...'
               : 'Click Run to synthesize render'}
