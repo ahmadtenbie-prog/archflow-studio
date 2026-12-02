@@ -30,6 +30,8 @@ interface WorkflowState {
   isStructureLocked: boolean;
   nodes: AppNode[];
   edges: Edge[];
+  past: { nodes: AppNode[]; edges: Edge[] }[];
+  future: { nodes: AppNode[]; edges: Edge[] }[];
   lightboxImage: { url: string; title: string } | null;
   toast: ToastState | null;
   isRunningAll: boolean;
@@ -39,6 +41,10 @@ interface WorkflowState {
   setLightboxImage: (payload: { url: string; title: string } | null) => void;
   showToast: (text: string, type?: 'info' | 'error' | 'success') => void;
   clearToast: () => void;
+
+  pushHistory: () => void;
+  undo: () => void;
+  redo: () => void;
 
   onNodesChange: (changes: NodeChangeset<AppNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<Edge>) => void;
@@ -51,6 +57,16 @@ interface WorkflowState {
     position: XYPosition,
     pendingConnection?: PendingConnection | null
   ) => string | null;
+  addMediaNode: (
+    position: XYPosition,
+    payload: {
+      imageUrl: string;
+      fileName: string;
+      dimensions?: string;
+      fileSizeLabel?: string;
+    }
+  ) => string | null;
+  duplicateBranch: (seedNodeIds: string[]) => void;
   deleteNode: (nodeId: string) => void;
 
   getUpstreamText: (nodeId: string, targetHandleId?: string) => string | null;
@@ -128,9 +144,71 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     isStructureLocked: false,
     nodes: INITIAL_NODES,
     edges: INITIAL_EDGES,
+    past: [],
+    future: [],
     lightboxImage: null,
     toast: null,
     isRunningAll: false,
+
+    pushHistory: () => {
+      const { nodes, edges, past } = get();
+      const snapshot = {
+        nodes: nodes.map((n) => ({ ...n, position: { ...n.position }, data: { ...n.data } } as AppNode)),
+        edges: edges.map((e) => ({ ...e })),
+      };
+      set({
+        past: [...past.slice(-39), snapshot],
+        future: [],
+      });
+    },
+
+    undo: () => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to undo', 'error');
+        return;
+      }
+      const { past, future, nodes, edges } = get();
+      if (past.length === 0) return;
+
+      const previous = past[past.length - 1];
+      const currentSnapshot = {
+        nodes: nodes.map((n) => ({ ...n, position: { ...n.position }, data: { ...n.data } } as AppNode)),
+        edges: edges.map((e) => ({ ...e })),
+      };
+
+      set({
+        nodes: previous.nodes,
+        edges: previous.edges,
+        past: past.slice(0, -1),
+        future: [currentSnapshot, ...future.slice(0, 39)],
+      });
+      triggerAutoSave();
+      get().showToast('Undid last action', 'info');
+    },
+
+    redo: () => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to redo', 'error');
+        return;
+      }
+      const { past, future, nodes, edges } = get();
+      if (future.length === 0) return;
+
+      const next = future[0];
+      const currentSnapshot = {
+        nodes: nodes.map((n) => ({ ...n, position: { ...n.position }, data: { ...n.data } } as AppNode)),
+        edges: edges.map((e) => ({ ...e })),
+      };
+
+      set({
+        nodes: next.nodes,
+        edges: next.edges,
+        past: [...past.slice(-39), currentSnapshot],
+        future: future.slice(1),
+      });
+      triggerAutoSave();
+      get().showToast('Redid action', 'info');
+    },
 
     setProjectTitle: (title) => {
       set({ projectTitle: title });
@@ -176,6 +254,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       }
 
       if (changes.isEmpty()) return;
+      if (changes.getByType('remove').length > 0) {
+        get().pushHistory();
+      }
       const list = changes.toArray();
       set({ nodes: changes.applyTo(get().nodes) });
       if (list.some((c) => c.type !== 'select')) {
@@ -196,6 +277,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       }
 
       if (changes.isEmpty()) return;
+      if (changes.getByType('remove').length > 0) {
+        get().pushHistory();
+      }
       const list = changes.toArray();
       set({ edges: changes.applyTo(get().edges) });
       if (list.some((c) => c.type !== 'select')) {
@@ -231,6 +315,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         get().showToast('Incompatible port types — Text (Blue) and Image (Green) cannot mix', 'error');
         return;
       }
+
+      get().pushHistory();
 
       const sourceNode = get().nodes.find((n) => n.id === connection.source);
       const sourceKey = `${sourceNode?.type}:${connection.sourceHandle ?? ''}`;
@@ -274,7 +360,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         return null;
       }
 
-      const id = `${type.replace('Node', '')}-${Date.now().toString(36)}`;
+      get().pushHistory();
+
+      const id = `${type.replace('Node', '')}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
       const newNode = {
         id,
         type,
@@ -303,11 +391,118 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       return id;
     },
 
+    addMediaNode: (position, payload) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to add image nodes', 'error');
+        return null;
+      }
+
+      get().pushHistory();
+
+      const id = `mediaUpload-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const newNode: AppNode = {
+        id,
+        type: 'mediaUploadNode',
+        position,
+        data: {
+          label: 'Media Upload',
+          imageUrl: payload.imageUrl,
+          fileName: payload.fileName,
+          dimensions: payload.dimensions,
+          fileSizeLabel: payload.fileSizeLabel,
+        },
+      };
+
+      set({ nodes: [...get().nodes, newNode] });
+      triggerAutoSave();
+      return id;
+    },
+
+    duplicateBranch: (seedNodeIds) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to duplicate branch', 'error');
+        return;
+      }
+      if (seedNodeIds.length === 0) return;
+
+      const { nodes, edges } = get();
+      const branchNodeIds = new Set<string>();
+      const queue = [...seedNodeIds];
+
+      while (queue.length > 0) {
+        const currentId = queue.shift()!;
+        if (branchNodeIds.has(currentId)) continue;
+        branchNodeIds.add(currentId);
+
+        for (const edge of edges) {
+          if (edge.source === currentId && !branchNodeIds.has(edge.target)) {
+            queue.push(edge.target);
+          }
+          if (edge.target === currentId && !branchNodeIds.has(edge.source)) {
+            queue.push(edge.source);
+          }
+        }
+      }
+
+      if (branchNodeIds.size === 0) return;
+
+      get().pushHistory();
+
+      const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const idMap = new Map<string, string>();
+      branchNodeIds.forEach((oldId) => {
+        idMap.set(oldId, `${oldId}-copy-${suffix}`);
+      });
+
+      const clonedNodes: AppNode[] = nodes
+        .filter((n) => branchNodeIds.has(n.id))
+        .map((n) => {
+          const clonedData = { ...n.data };
+          if ('status' in clonedData && clonedData.status === 'running') {
+            clonedData.status = 'idle';
+            clonedData.progress = 0;
+          }
+          return {
+            ...n,
+            id: idMap.get(n.id)!,
+            selected: true,
+            position: {
+              x: n.position.x + 60,
+              y: n.position.y + 380,
+            },
+            data: clonedData,
+          } as AppNode;
+        });
+
+      const clonedEdges: Edge[] = edges
+        .filter((e) => branchNodeIds.has(e.source) && branchNodeIds.has(e.target))
+        .map((e, idx) => ({
+          ...e,
+          id: `e-copy-${suffix}-${idx}`,
+          source: idMap.get(e.source)!,
+          target: idMap.get(e.target)!,
+          animated: false,
+        }));
+
+      const deselectedExisting = nodes.map((n) => ({ ...n, selected: false } as AppNode));
+
+      set({
+        nodes: [...deselectedExisting, ...clonedNodes],
+        edges: [...edges, ...clonedEdges],
+      });
+      triggerAutoSave();
+      get().showToast(
+        `Duplicated ${clonedNodes.length} ${clonedNodes.length === 1 ? 'node' : 'nodes in branch'}`,
+        'success'
+      );
+    },
+
     deleteNode: (nodeId) => {
       if (get().isStructureLocked) {
         get().showToast('Structure is locked — cannot delete nodes', 'error');
         return;
       }
+      get().pushHistory();
       set({
         nodes: get().nodes.filter((n) => n.id !== nodeId),
         edges: get().edges.filter((e) => e.source !== nodeId && e.target !== nodeId),

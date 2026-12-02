@@ -87,7 +87,21 @@ export function ImageUpscalerNode({
       />
 
       {/* Inline Preview */}
-      <div className="relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center">
+      <div
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (data.outputUrl) {
+            setLightboxImage({
+              url: data.outputUrl,
+              title: `Upscaled (${data.scale} • Creativity ${data.creativity}%)`,
+            });
+          }
+        }}
+        title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
+        className={`relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center ${
+          data.outputUrl ? 'cursor-zoom-in' : ''
+        }`}
+      >
         {data.outputUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}

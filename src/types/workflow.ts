@@ -4,7 +4,7 @@ export type PortType = 'text' | 'image' | 'video';
 
 export type NodeStatus = 'idle' | 'running' | 'completed' | 'error';
 
-export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3';
+export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
 
 export type GeneratorModel = 'Flux Dev' | 'Flux Pro' | 'Nano Banana';
 

@@ -23,6 +23,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { AlertCircle, CheckCircle2, Info, Maximize } from 'lucide-react';
 import { HANDLE_TYPE_REGISTRY, PORT_COLORS } from '@/lib/constants';
+import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import { useWorkflowStore } from '@/store/workflowStore';
 import type { CustomNodeType, PendingConnection } from '@/types/workflow';
 import { TextNode } from './nodes/TextNode';
@@ -35,6 +36,10 @@ import { StickyNoteNode } from './nodes/StickyNoteNode';
 import { TopNavBar } from './TopNavBar';
 import { SpotlightMenu } from './SpotlightMenu';
 import { LightboxModal } from './LightboxModal';
+import {
+  NodeContextMenu,
+  type NodeContextMenuState,
+} from './NodeContextMenu';
 
 const emptySubscribe = () => () => {};
 
@@ -51,6 +56,12 @@ function CanvasInner() {
   const onConnect = useWorkflowStore((s) => s.onConnect);
   const isValidConnection = useWorkflowStore((s) => s.isValidConnection);
   const addNode = useWorkflowStore((s) => s.addNode);
+  const addMediaNode = useWorkflowStore((s) => s.addMediaNode);
+  const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+  const pushHistory = useWorkflowStore((s) => s.pushHistory);
+  const undo = useWorkflowStore((s) => s.undo);
+  const redo = useWorkflowStore((s) => s.redo);
+  const showToast = useWorkflowStore((s) => s.showToast);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const toast = useWorkflowStore((s) => s.toast);
 
@@ -64,6 +75,7 @@ function CanvasInner() {
   });
   const [pendingConnection, setPendingConnection] =
     useState<PendingConnection | null>(null);
+  const [nodeMenu, setNodeMenu] = useState<NodeContextMenuState | null>(null);
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
@@ -80,42 +92,212 @@ function CanvasInner() {
     []
   );
 
-  const openSpotlightAtCenter = useCallback(() => {
+  const getViewportCenterFlow = useCallback(() => {
     const rect = wrapperRef.current?.getBoundingClientRect();
-    const center = rect
+    return rect
       ? screenToFlowPosition({
           x: rect.left + rect.width / 2,
           y: rect.top + rect.height / 2,
         })
       : { x: 400, y: 260 };
-    setPendingConnection(null);
-    setSpotlightPosition(center);
-    setSpotlightOpen(true);
   }, [screenToFlowPosition]);
 
-  // Spacebar shortcut for Spotlight Quick-Add
+  const openSpotlightAtCenter = useCallback(() => {
+    setNodeMenu(null);
+    setPendingConnection(null);
+    setSpotlightPosition(getViewportCenterFlow());
+    setSpotlightOpen(true);
+  }, [getViewportCenterFlow]);
+
+  const isTypingTarget = (target: EventTarget | null) => {
+    const el = target as HTMLElement | null;
+    const tag = el?.tagName;
+    return (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      Boolean(el?.isContentEditable)
+    );
+  };
+
+  // Global keyboard shortcuts: Space (Spotlight), Ctrl/Cmd+Z (Undo), Ctrl/Cmd+Y/Shift+Z (Redo), Ctrl/Cmd+D (Duplicate Branch)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        target?.isContentEditable
-      ) {
+      if (isTypingTarget(e.target)) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
         return;
       }
-      e.preventDefault();
-      if (!spotlightOpen) {
-        openSpotlightAtCenter();
+
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        const selectedIds = useWorkflowStore
+          .getState()
+          .nodes.filter((n) => n.selected)
+          .map((n) => n.id);
+        if (selectedIds.length > 0) {
+          duplicateBranch(selectedIds);
+        } else {
+          showToast('Select a node or branch first to duplicate', 'info');
+        }
+        return;
+      }
+
+      if (e.code === 'Space' && !mod) {
+        e.preventDefault();
+        if (!spotlightOpen) {
+          openSpotlightAtCenter();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [spotlightOpen, openSpotlightAtCenter]);
+  }, [spotlightOpen, openSpotlightAtCenter, undo, redo, duplicateBranch, showToast]);
+
+  const spawnImageFromUrl = useCallback(
+    (rawUrl: string, position: XYPosition) => {
+      const trimmed = rawUrl.trim();
+      if (!/^https?:\/\//i.test(trimmed)) return false;
+
+      let fileName = 'External Image';
+      try {
+        const parsed = new URL(trimmed);
+        const last = parsed.pathname.split('/').filter(Boolean).pop();
+        if (last) fileName = decodeURIComponent(last).slice(0, 40);
+      } catch {
+        // ignore URL parse error
+      }
+
+      addMediaNode(position, {
+        imageUrl: trimmed,
+        fileName,
+        dimensions: 'External URL',
+        fileSizeLabel: 'Remote',
+      });
+      showToast('Added image node from URL', 'success');
+      return true;
+    },
+    [addMediaNode, showToast]
+  );
+
+  const spawnImageFiles = useCallback(
+    async (files: File[], basePosition: XYPosition) => {
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) return;
+
+      for (let i = 0; i < imageFiles.length; i++) {
+        const file = imageFiles[i];
+        try {
+          const compressed = await compressImageToObjectUrl(file);
+          addMediaNode(
+            {
+              x: basePosition.x + i * 32,
+              y: basePosition.y + i * 32,
+            },
+            {
+              imageUrl: compressed.objectUrl,
+              fileName: file.name,
+              dimensions: `${compressed.width}×${compressed.height}`,
+              fileSizeLabel: compressed.sizeLabel,
+            }
+          );
+          showToast(
+            `Added ${file.name} (${compressed.width}×${compressed.height})`,
+            'success'
+          );
+        } catch {
+          showToast(`Could not process ${file.name}`, 'error');
+        }
+      }
+    },
+    [addMediaNode, showToast]
+  );
+
+  // Paste images or URLs via Ctrl+V / Cmd+V
+  useEffect(() => {
+    const handlePaste = async (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const clipboard = e.clipboardData;
+      if (!clipboard) return;
+
+      const files: File[] = [];
+      for (const item of Array.from(clipboard.items)) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+
+      const center = getViewportCenterFlow();
+      if (files.length > 0) {
+        e.preventDefault();
+        await spawnImageFiles(files, center);
+        return;
+      }
+
+      const text = clipboard.getData('text/plain')?.trim();
+      if (text && /^https?:\/\/\S+$/i.test(text)) {
+        e.preventDefault();
+        spawnImageFromUrl(text, center);
+      }
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [getViewportCenterFlow, spawnImageFiles, spawnImageFromUrl]);
+
+  const handleCanvasDrop = useCallback(
+    async (e: React.DragEvent<HTMLDivElement>) => {
+      const targetEl = e.target as HTMLElement | null;
+      // Let MediaUploadNode handle drops directly inside its own dropzone
+      if (targetEl?.closest('.react-flow__node-mediaUploadNode')) return;
+
+      e.preventDefault();
+      const dropPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+
+      const files = Array.from(e.dataTransfer.files ?? []);
+      if (files.some((f) => f.type.startsWith('image/'))) {
+        await spawnImageFiles(files, dropPos);
+        return;
+      }
+
+      // Check dragged external image URLs (e.g. Pinterest / browser images)
+      const html = e.dataTransfer.getData('text/html');
+      if (html) {
+        const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+        if (match?.[1] && spawnImageFromUrl(match[1], dropPos)) {
+          return;
+        }
+      }
+
+      const uriList = e.dataTransfer.getData('text/uri-list');
+      const uri = uriList
+        ?.split('\n')
+        .map((line) => line.trim())
+        .find((line) => line && !line.startsWith('#'));
+      if (uri && spawnImageFromUrl(uri, dropPos)) {
+        return;
+      }
+
+      const plain = e.dataTransfer.getData('text/plain')?.trim();
+      if (plain && /^https?:\/\/\S+$/i.test(plain)) {
+        spawnImageFromUrl(plain, dropPos);
+      }
+    },
+    [screenToFlowPosition, spawnImageFiles, spawnImageFromUrl]
+  );
 
   const handleConnectStart = useCallback(
     (_event: MouseEvent | TouchEvent, params: OnConnectStartParams) => {
@@ -168,6 +350,7 @@ function CanvasInner() {
     (e: React.MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target.classList.contains('react-flow__pane')) return;
+      setNodeMenu(null);
       setPendingConnection(null);
       setSpotlightPosition(
         screenToFlowPosition({ x: e.clientX, y: e.clientY })
@@ -190,6 +373,8 @@ function CanvasInner() {
       <div
         ref={wrapperRef}
         onDoubleClick={handlePaneDoubleClick}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleCanvasDrop}
         style={{ width: '100%', height: 'calc(100vh - 3.5rem)' }}
         className="relative flex-1 min-h-0 w-full h-[calc(100vh-3.5rem)]"
       >
@@ -203,6 +388,26 @@ function CanvasInner() {
             onConnect={onConnect}
             onConnectStart={handleConnectStart}
             onConnectEnd={handleConnectEnd}
+            onNodeDragStart={() => pushHistory()}
+            onPaneClick={() => setNodeMenu(null)}
+            onPaneContextMenu={(e) => {
+              e.preventDefault();
+              setNodeMenu(null);
+              setPendingConnection(null);
+              setSpotlightPosition(
+                screenToFlowPosition({ x: e.clientX, y: e.clientY })
+              );
+              setSpotlightOpen(true);
+            }}
+            onNodeContextMenu={(e, node) => {
+              e.preventDefault();
+              setSpotlightOpen(false);
+              setNodeMenu({
+                nodeId: node.id,
+                x: e.clientX,
+                y: e.clientY,
+              });
+            }}
             isValidConnection={isValidConnection}
             deleteKeyCode={isStructureLocked ? null : ['Backspace', 'Delete']}
             fitView
@@ -311,6 +516,7 @@ function CanvasInner() {
         }}
       />
 
+      <NodeContextMenu menu={nodeMenu} onClose={() => setNodeMenu(null)} />
       <LightboxModal />
     </div>
   );

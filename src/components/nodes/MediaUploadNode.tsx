@@ -17,9 +17,11 @@ export function MediaUploadNode({
 }: NodeProps<MediaUploadFlowNode>) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const showToast = useWorkflowStore((s) => s.showToast);
+  const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   const processFile = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -28,6 +30,7 @@ export function MediaUploadNode({
     }
 
     setIsCompressing(true);
+    setImgError(false);
     try {
       if (data.imageUrl && data.imageUrl.startsWith('blob:')) {
         URL.revokeObjectURL(data.imageUrl);
@@ -50,6 +53,7 @@ export function MediaUploadNode({
 
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
+    setImgError(false);
     if (data.imageUrl && data.imageUrl.startsWith('blob:')) {
       URL.revokeObjectURL(data.imageUrl);
     }
@@ -84,13 +88,36 @@ export function MediaUploadNode({
 
       {data.imageUrl ? (
         <div className="space-y-2">
-          <div className="relative group rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={data.imageUrl}
-              alt={data.fileName ?? 'Uploaded reference'}
-              className="w-full h-36 object-cover"
-            />
+          <div
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (!imgError && data.imageUrl) {
+                setLightboxImage({
+                  url: data.imageUrl,
+                  title: data.fileName ?? 'Reference Image',
+                });
+              }
+            }}
+            title="Double-click to open Lightbox"
+            className="relative group rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] cursor-zoom-in"
+          >
+            {imgError ? (
+              <div className="w-full h-36 flex flex-col items-center justify-center px-3 text-center text-[11px] text-zinc-400">
+                <span>External image blocked hotlinking.</span>
+                <span className="text-[10px] text-zinc-500 mt-0.5">
+                  Drop a local file or copy image data instead.
+                </span>
+              </div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={data.imageUrl}
+                alt={data.fileName ?? 'Uploaded reference'}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
+                className="w-full h-36 object-cover"
+              />
+            )}
             <button
               type="button"
               onClick={handleClear}

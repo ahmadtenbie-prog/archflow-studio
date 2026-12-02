@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { Cpu, Maximize2 } from 'lucide-react';
+import { ChevronDown, Cpu, Maximize2 } from 'lucide-react';
 import type {
   AspectRatio,
   GeneratorModel,
@@ -13,8 +13,34 @@ import { useWorkflowStore } from '@/store/workflowStore';
 import { NodeRunButton, NodeShell } from './NodeShell';
 import { TypedHandle } from './TypedHandle';
 
-const ASPECT_RATIOS: AspectRatio[] = ['1:1', '16:9', '9:16', '4:3'];
+const ASPECT_RATIO_OPTIONS: {
+  value: AspectRatio;
+  label: string;
+  w: number;
+  h: number;
+}[] = [
+  { value: '16:9', label: '16:9', w: 16, h: 9 },
+  { value: '4:3', label: '4:3', w: 14, h: 11 },
+  { value: '1:1', label: '1:1', w: 12, h: 12 },
+  { value: '3:4', label: '3:4', w: 11, h: 14 },
+  { value: '9:16', label: '9:16', w: 9, h: 16 },
+];
+
 const MODELS: GeneratorModel[] = ['Flux Dev', 'Flux Pro', 'Nano Banana'];
+
+function AspectRatioFrameIcon({ ratio }: { ratio: AspectRatio }) {
+  const opt =
+    ASPECT_RATIO_OPTIONS.find((o) => o.value === ratio) ??
+    ASPECT_RATIO_OPTIONS[0];
+  return (
+    <span className="inline-flex items-center justify-center w-4 h-4 shrink-0">
+      <span
+        className="rounded-[2px] border-[1.5px] border-current"
+        style={{ width: opt.w, height: opt.h }}
+      />
+    </span>
+  );
+}
 
 export function ImageGeneratorNode({
   id,
@@ -24,6 +50,27 @@ export function ImageGeneratorNode({
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const runNode = useWorkflowStore((s) => s.runNode);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
+  const ratioMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!ratioMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!ratioMenuRef.current?.contains(e.target as Node)) {
+        setRatioMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [ratioMenuOpen]);
+
+  const openLightbox = () => {
+    if (!data.outputUrl) return;
+    setLightboxImage({
+      url: data.outputUrl,
+      title: `${data.model} • ${data.aspectRatio} Architectural Render`,
+    });
+  };
 
   return (
     <NodeShell
@@ -36,23 +83,51 @@ export function ImageGeneratorNode({
     >
       {/* Controls Grid */}
       <div className="grid grid-cols-2 gap-2.5">
-        <div className="space-y-1">
+        <div ref={ratioMenuRef} className="relative space-y-1">
           <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             Aspect Ratio
           </label>
-          <select
-            value={data.aspectRatio}
-            onChange={(e) =>
-              updateNodeData(id, { aspectRatio: e.target.value as AspectRatio })
-            }
-            className="nodrag nowheel w-full rounded-lg bg-[#0F0F11] border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-[#F97316] cursor-pointer"
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRatioMenuOpen((v) => !v);
+            }}
+            className="nodrag nowheel w-full flex items-center justify-between rounded-lg bg-[#0F0F11] border border-zinc-800 hover:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-[#F97316] cursor-pointer"
           >
-            {ASPECT_RATIOS.map((ratio) => (
-              <option key={ratio} value={ratio}>
-                {ratio}
-              </option>
-            ))}
-          </select>
+            <span className="flex items-center gap-2 text-zinc-200">
+              <AspectRatioFrameIcon ratio={data.aspectRatio} />
+              <span>{data.aspectRatio}</span>
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+          </button>
+
+          {ratioMenuOpen && (
+            <div className="nodrag nowheel absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[#18181B] border border-zinc-700 shadow-2xl py-1">
+              {ASPECT_RATIO_OPTIONS.map((opt) => {
+                const active = data.aspectRatio === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateNodeData(id, { aspectRatio: opt.value });
+                      setRatioMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#F97316]/15 text-[#F97316] font-semibold'
+                        : 'text-zinc-300 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <AspectRatioFrameIcon ratio={opt.value} />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="space-y-1">
@@ -84,7 +159,16 @@ export function ImageGeneratorNode({
       />
 
       {/* Preview */}
-      <div className="relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center">
+      <div
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          openLightbox();
+        }}
+        title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
+        className={`relative rounded-lg overflow-hidden border border-zinc-800 bg-[#0F0F11] aspect-video flex items-center justify-center ${
+          data.outputUrl ? 'cursor-zoom-in' : ''
+        }`}
+      >
         {data.outputUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -97,10 +181,7 @@ export function ImageGeneratorNode({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setLightboxImage({
-                  url: data.outputUrl!,
-                  title: `${data.model} • ${data.aspectRatio} Architectural Render`,
-                });
+                openLightbox();
               }}
               title="Open fullscreen Lightbox"
               className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-zinc-950/80 border border-zinc-700/70 text-zinc-200 hover:text-[#F97316] hover:border-[#F97316] transition-colors cursor-pointer"

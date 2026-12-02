@@ -16,6 +16,7 @@ export function PreviewCompareNode({
 }: NodeProps<PreviewCompareFlowNode>) {
   const beforeUrl = useWorkflowStore((s) => s.getUpstreamImage(id, 'before-in'));
   const afterUrl = useWorkflowStore((s) => s.getUpstreamImage(id, 'after-in'));
+  const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
   const [splitPercent, setSplitPercent] = useState(50);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -54,6 +55,19 @@ export function PreviewCompareNode({
       {/* Interactive Before / After Split Viewport */}
       <div
         ref={containerRef}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          const url = afterUrl || beforeUrl;
+          if (url) {
+            setLightboxImage({
+              url,
+              title: afterUrl
+                ? 'Preview Compare — Enhanced Render'
+                : 'Preview Compare — Original Render',
+            });
+          }
+        }}
+        title={hasAnyImage ? 'Double-click to open Lightbox' : undefined}
         onPointerDown={(e) => {
           if (!hasAnyImage) return;
           e.stopPropagation();

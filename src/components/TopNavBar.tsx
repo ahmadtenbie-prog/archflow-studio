@@ -9,6 +9,8 @@ import {
   Lock,
   Play,
   Plus,
+  Redo2,
+  Undo2,
   Unlock,
 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
@@ -27,6 +29,10 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
   const toggleStructureLock = useWorkflowStore((s) => s.toggleStructureLock);
   const runAll = useWorkflowStore((s) => s.runAll);
   const isRunningAll = useWorkflowStore((s) => s.isRunningAll);
+  const pastCount = useWorkflowStore((s) => s.past.length);
+  const futureCount = useWorkflowStore((s) => s.future.length);
+  const undo = useWorkflowStore((s) => s.undo);
+  const redo = useWorkflowStore((s) => s.redo);
 
   return (
     <header className="h-14 shrink-0 border-b border-zinc-800/90 bg-[#18181B]/95 backdrop-blur-md px-4 flex items-center justify-between gap-4 z-30">
@@ -66,8 +72,37 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
         </div>
       </div>
 
-      {/* Right: Quick Add, Credits Badge, Lock Structure, Run All */}
+      {/* Right: Undo/Redo, Quick Add, Credits Badge, Lock Structure, Run All */}
       <div className="flex items-center gap-2.5 shrink-0">
+        <div className="hidden sm:flex items-center rounded-lg bg-zinc-900 border border-zinc-800 overflow-hidden">
+          <button
+            type="button"
+            disabled={pastCount === 0}
+            onClick={undo}
+            title="Undo (Ctrl+Z)"
+            className={`p-1.5 transition-colors ${
+              pastCount === 0
+                ? 'text-zinc-700 cursor-not-allowed'
+                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer'
+            }`}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <span className="w-px h-4 bg-zinc-800" />
+          <button
+            type="button"
+            disabled={futureCount === 0}
+            onClick={redo}
+            title="Redo (Ctrl+Y)"
+            className={`p-1.5 transition-colors ${
+              futureCount === 0
+                ? 'text-zinc-700 cursor-not-allowed'
+                : 'text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer'
+            }`}
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
         <button
           type="button"
           onClick={onOpenSpotlight}
