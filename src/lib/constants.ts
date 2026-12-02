@@ -1,4 +1,40 @@
-import type { CustomNodeType, PortType } from '@/types/workflow';
+import type { CustomNodeType, GroupTintId, PortType } from '@/types/workflow';
+
+export const GROUP_TINTS: Record<
+  GroupTintId,
+  { label: string; color: string; bg: string; border: string }
+> = {
+  ember: {
+    label: 'Ember',
+    color: '#f97316',
+    bg: 'rgba(249, 115, 22, 0.06)',
+    border: 'rgba(249, 115, 22, 0.45)',
+  },
+  blue: {
+    label: 'Blueprint',
+    color: '#3b82f6',
+    bg: 'rgba(59, 130, 246, 0.06)',
+    border: 'rgba(59, 130, 246, 0.45)',
+  },
+  emerald: {
+    label: 'Sage',
+    color: '#10b981',
+    bg: 'rgba(16, 185, 129, 0.06)',
+    border: 'rgba(16, 185, 129, 0.45)',
+  },
+  violet: {
+    label: 'Violet',
+    color: '#8b5cf6',
+    bg: 'rgba(139, 92, 246, 0.06)',
+    border: 'rgba(139, 92, 246, 0.45)',
+  },
+  amber: {
+    label: 'Amber',
+    color: '#eab308',
+    bg: 'rgba(234, 179, 8, 0.06)',
+    border: 'rgba(234, 179, 8, 0.45)',
+  },
+};
 
 export const PORT_COLORS: Record<PortType, string> = {
   text: '#3b82f6',

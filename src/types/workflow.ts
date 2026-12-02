@@ -61,6 +61,17 @@ export interface StickyNoteNodeData extends Record<string, unknown> {
   content: string;
 }
 
+export type GroupTintId = 'ember' | 'blue' | 'emerald' | 'violet' | 'amber';
+
+export interface GroupNodeData extends Record<string, unknown> {
+  label: string;
+  title: string;
+  tint: GroupTintId;
+  memberIds: string[];
+  width: number;
+  height: number;
+}
+
 export type TextFlowNode = Node<TextNodeData, 'textNode'>;
 export type PromptEnhancerFlowNode = Node<PromptEnhancerNodeData, 'promptEnhancerNode'>;
 export type MediaUploadFlowNode = Node<MediaUploadNodeData, 'mediaUploadNode'>;
@@ -68,6 +79,7 @@ export type ImageGeneratorFlowNode = Node<ImageGeneratorNodeData, 'imageGenerato
 export type ImageUpscalerFlowNode = Node<ImageUpscalerNodeData, 'imageUpscalerNode'>;
 export type PreviewCompareFlowNode = Node<PreviewCompareNodeData, 'previewCompareNode'>;
 export type StickyNoteFlowNode = Node<StickyNoteNodeData, 'stickyNoteNode'>;
+export type GroupFlowNode = Node<GroupNodeData, 'groupNode'>;
 
 export type AppNode =
   | TextFlowNode
@@ -76,7 +88,8 @@ export type AppNode =
   | ImageGeneratorFlowNode
   | ImageUpscalerFlowNode
   | PreviewCompareFlowNode
-  | StickyNoteFlowNode;
+  | StickyNoteFlowNode
+  | GroupFlowNode;
 
 export type CustomNodeType = AppNode['type'];
 

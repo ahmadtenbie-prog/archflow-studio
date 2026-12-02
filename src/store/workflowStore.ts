@@ -10,6 +10,7 @@ import {
 import type {
   AppNode,
   CustomNodeType,
+  GroupTintId,
   PendingConnection,
   PortType,
 } from '@/types/workflow';
@@ -70,6 +71,14 @@ interface WorkflowState {
     }
   ) => string | null;
   duplicateBranch: (seedNodeIds: string[]) => void;
+  createGroup: (payload: {
+    title: string;
+    tint: GroupTintId;
+    memberIds: string[];
+  }) => string | null;
+  renameGroup: (groupId: string, title: string, recordHistory?: boolean) => void;
+  ungroupNodes: (groupId: string) => void;
+  duplicateGroup: (groupId: string) => void;
   deleteNode: (nodeId: string) => void;
   deleteEdge: (edgeId: string) => void;
 
@@ -127,6 +136,15 @@ function createDefaultNodeData(type: CustomNodeType): AppNode['data'] {
       return {
         label: 'Sticky Note',
         content: 'Add architectural notes or iteration reminders here...',
+      };
+    case 'groupNode':
+      return {
+        label: 'Workflow Group',
+        title: 'Workflow Group',
+        tint: 'ember',
+        memberIds: [],
+        width: 480,
+        height: 360,
       };
   }
 }
@@ -286,8 +304,41 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       if (changes.getByType('remove').length > 0) {
         get().pushHistory();
       }
+
+      const prevNodes = get().nodes;
       const list = changes.toArray();
-      set({ nodes: changes.applyTo(get().nodes) });
+      let nextNodes = changes.applyTo(prevNodes);
+
+      // If any groupNode moved, shift all its member nodes by the same delta
+      const posChanges = changes.getByType('position');
+      if (posChanges.length > 0) {
+        const memberDeltas = new Map<string, { dx: number; dy: number }>();
+        for (const pc of posChanges) {
+          if (!pc.position) continue;
+          const oldNode = prevNodes.find((n) => n.id === pc.id);
+          if (oldNode?.type === 'groupNode') {
+            const dx = pc.position.x - oldNode.position.x;
+            const dy = pc.position.y - oldNode.position.y;
+            if (dx !== 0 || dy !== 0) {
+              for (const mid of oldNode.data.memberIds) {
+                memberDeltas.set(mid, { dx, dy });
+              }
+            }
+          }
+        }
+        if (memberDeltas.size > 0) {
+          nextNodes = nextNodes.map((n) => {
+            const d = memberDeltas.get(n.id);
+            if (!d) return n;
+            return {
+              ...n,
+              position: { x: n.position.x + d.dx, y: n.position.y + d.dy },
+            } as AppNode;
+          });
+        }
+      }
+
+      set({ nodes: nextNodes });
       if (list.some((c) => c.type !== 'select')) {
         triggerAutoSave();
       }
@@ -556,6 +607,204 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         `Duplicated ${clonedNodes.length} ${clonedNodes.length === 1 ? 'node' : 'nodes in branch'}`,
         'success'
       );
+    },
+
+    createGroup: ({ title, tint, memberIds }) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to create groups', 'error');
+        return null;
+      }
+
+      const nodes = get().nodes;
+      const members = nodes.filter(
+        (n) => memberIds.includes(n.id) && n.type !== 'groupNode'
+      );
+      if (members.length === 0) {
+        get().showToast('Select at least one node to group', 'error');
+        return null;
+      }
+
+      get().pushHistory();
+
+      const minX = Math.min(...members.map((n) => n.position.x));
+      const minY = Math.min(...members.map((n) => n.position.y));
+      const maxX = Math.max(
+        ...members.map((n) => n.position.x + (n.measured?.width ?? 340))
+      );
+      const maxY = Math.max(
+        ...members.map((n) => n.position.y + (n.measured?.height ?? 320))
+      );
+
+      const padX = 36;
+      const padTop = 68;
+      const padBottom = 36;
+
+      const cleanTitle = title.trim() || 'Workflow Group';
+      const id = `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+
+      const groupNode: AppNode = {
+        id,
+        type: 'groupNode',
+        position: { x: minX - padX, y: minY - padTop },
+        zIndex: -1,
+        selected: true,
+        data: {
+          label: cleanTitle,
+          title: cleanTitle,
+          tint,
+          memberIds: members.map((m) => m.id),
+          width: Math.max(360, maxX - minX + padX * 2),
+          height: Math.max(260, maxY - minY + padTop + padBottom),
+        },
+      };
+
+      set({
+        nodes: [
+          groupNode,
+          ...nodes.map((n) => ({ ...n, selected: false } as AppNode)),
+        ],
+      });
+      triggerAutoSave();
+      get().showToast(`Created group "${cleanTitle}"`, 'success');
+      return id;
+    },
+
+    renameGroup: (groupId, title, recordHistory = false) => {
+      if (recordHistory) {
+        get().pushHistory();
+      }
+      set({
+        nodes: get().nodes.map((n) =>
+          n.id === groupId && n.type === 'groupNode'
+            ? ({
+                ...n,
+                data: { ...n.data, title, label: title },
+              } as AppNode)
+            : n
+        ),
+      });
+      triggerAutoSave();
+    },
+
+    ungroupNodes: (groupId) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — cannot ungroup', 'error');
+        return;
+      }
+      get().pushHistory();
+      set({
+        nodes: get().nodes.filter((n) => n.id !== groupId),
+      });
+      triggerAutoSave();
+      get().showToast('Group frame removed (nodes kept)', 'info');
+    },
+
+    duplicateGroup: (groupId) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to duplicate group', 'error');
+        return;
+      }
+
+      const { nodes, edges } = get();
+      const groupNode = nodes.find(
+        (n): n is Extract<AppNode, { type: 'groupNode' }> =>
+          n.id === groupId && n.type === 'groupNode'
+      );
+      if (!groupNode) return;
+
+      const memberSet = new Set(groupNode.data.memberIds);
+      const members = nodes.filter((n) => memberSet.has(n.id));
+
+      get().pushHistory();
+
+      const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const idMap = new Map<string, string>();
+      members.forEach((m) => idMap.set(m.id, `${m.id}-copy-${suffix}`));
+
+      const groupHeight = Math.max(360, groupNode.data.height + 60);
+      const offsetX = 40;
+      let offsetY = groupHeight;
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const cx1 = groupNode.position.x + offsetX;
+        const cx2 = cx1 + groupNode.data.width;
+        const cy1 = groupNode.position.y + offsetY;
+        const cy2 = cy1 + groupNode.data.height;
+
+        const overlaps = nodes.some((other) => {
+          const ow =
+            other.type === 'groupNode'
+              ? other.data.width
+              : (other.measured?.width ?? 340);
+          const oh =
+            other.type === 'groupNode'
+              ? other.data.height
+              : (other.measured?.height ?? 300);
+          const ox1 = other.position.x;
+          const oy1 = other.position.y;
+          return cx1 < ox1 + ow && cx2 > ox1 && cy1 < oy1 + oh && cy2 > oy1;
+        });
+
+        if (!overlaps) break;
+        offsetY += groupHeight;
+      }
+
+      const newTitle = `${groupNode.data.title} (Copy)`;
+      const newGroupId = `group-copy-${suffix}`;
+
+      const clonedGroup: AppNode = {
+        ...groupNode,
+        id: newGroupId,
+        zIndex: -1,
+        selected: true,
+        position: {
+          x: groupNode.position.x + offsetX,
+          y: groupNode.position.y + offsetY,
+        },
+        data: {
+          ...groupNode.data,
+          title: newTitle,
+          label: newTitle,
+          memberIds: members.map((m) => idMap.get(m.id)!),
+        },
+      };
+
+      const clonedMembers: AppNode[] = members.map((m) => {
+        const clonedData = { ...m.data };
+        if ('status' in clonedData && clonedData.status === 'running') {
+          clonedData.status = 'idle';
+          clonedData.progress = 0;
+        }
+        return {
+          ...m,
+          id: idMap.get(m.id)!,
+          selected: true,
+          position: {
+            x: m.position.x + offsetX,
+            y: m.position.y + offsetY,
+          },
+          data: clonedData,
+        } as AppNode;
+      });
+
+      const clonedEdges: Edge[] = edges
+        .filter((e) => memberSet.has(e.source) && memberSet.has(e.target))
+        .map((e, idx) => ({
+          ...e,
+          id: `e-group-copy-${suffix}-${idx}`,
+          source: idMap.get(e.source)!,
+          target: idMap.get(e.target)!,
+          animated: false,
+        }));
+
+      const deselected = nodes.map((n) => ({ ...n, selected: false } as AppNode));
+
+      set({
+        nodes: [clonedGroup, ...deselected, ...clonedMembers],
+        edges: [...edges, ...clonedEdges],
+      });
+      triggerAutoSave();
+      get().showToast(`Duplicated group "${newTitle}"`, 'success');
     },
 
     deleteNode: (nodeId) => {

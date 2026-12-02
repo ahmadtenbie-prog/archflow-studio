@@ -15,6 +15,7 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useReactFlow,
   type FinalConnectionState,
   type OnConnectStartParams,
@@ -33,9 +34,11 @@ import { ImageGeneratorNode } from './nodes/ImageGeneratorNode';
 import { ImageUpscalerNode } from './nodes/ImageUpscalerNode';
 import { PreviewCompareNode } from './nodes/PreviewCompareNode';
 import { StickyNoteNode } from './nodes/StickyNoteNode';
+import { GroupNode } from './nodes/GroupNode';
 import { TopNavBar } from './TopNavBar';
 import { SpotlightMenu } from './SpotlightMenu';
 import { LightboxModal } from './LightboxModal';
+import { GroupModal } from './GroupModal';
 import {
   NodeContextMenu,
   type NodeContextMenuState,
@@ -85,6 +88,7 @@ function CanvasInner() {
     useState<PendingConnection | null>(null);
   const [nodeMenu, setNodeMenu] = useState<NodeContextMenuState | null>(null);
   const [edgeMenu, setEdgeMenu] = useState<EdgeContextMenuState | null>(null);
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
@@ -109,6 +113,7 @@ function CanvasInner() {
       imageUpscalerNode: ImageUpscalerNode,
       previewCompareNode: PreviewCompareNode,
       stickyNoteNode: StickyNoteNode,
+      groupNode: GroupNode,
     }),
     []
   );
@@ -411,7 +416,10 @@ function CanvasInner() {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-[var(--af-canvas-bg)] overflow-hidden transition-colors duration-150">
-      <TopNavBar onOpenSpotlight={openSpotlightAtCenter} />
+      <TopNavBar
+        onOpenSpotlight={openSpotlightAtCenter}
+        onOpenGroupModal={() => setGroupModalOpen(true)}
+      />
 
       <div
         ref={wrapperRef}
@@ -428,6 +436,8 @@ function CanvasInner() {
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             defaultEdgeOptions={{ type: 'workflowEdge' }}
+            selectionMode={SelectionMode.Partial}
+            multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -585,6 +595,12 @@ function CanvasInner() {
 
       <NodeContextMenu menu={nodeMenu} onClose={() => setNodeMenu(null)} />
       <EdgeContextMenu menu={edgeMenu} onClose={() => setEdgeMenu(null)} />
+      {groupModalOpen && (
+        <GroupModal
+          isOpen={groupModalOpen}
+          onClose={() => setGroupModalOpen(false)}
+        />
+      )}
       <LightboxModal />
     </div>
   );

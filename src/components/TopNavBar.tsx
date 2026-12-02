@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Coins,
   CopyPlus,
+  FolderPlus,
   Layers,
   Loader2,
   Lock,
@@ -20,9 +21,13 @@ import { useWorkflowStore } from '@/store/workflowStore';
 
 interface TopNavBarProps {
   onOpenSpotlight: () => void;
+  onOpenGroupModal: () => void;
 }
 
-export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
+export function TopNavBar({
+  onOpenSpotlight,
+  onOpenGroupModal,
+}: TopNavBarProps) {
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
   const setProjectTitle = useWorkflowStore((s) => s.setProjectTitle);
   const saveStatus = useWorkflowStore((s) => s.saveStatus);
@@ -41,7 +46,9 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
   const nodes = useWorkflowStore((s) => s.nodes);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
 
-  const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
+  const selectedNodeIds = nodes
+    .filter((n) => n.selected && n.type !== 'groupNode')
+    .map((n) => n.id);
 
   return (
     <header className="h-14 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors">
@@ -81,8 +88,24 @@ export function TopNavBar({ onOpenSpotlight }: TopNavBarProps) {
         </div>
       </div>
 
-      {/* Right: Selection Duplicate, Undo/Redo, Theme, Quick Add, Credits, Lock, Run All */}
+      {/* Right: Group, Duplicate, Undo/Redo, Theme, Quick Add, Credits, Lock, Run All */}
       <div className="flex items-center gap-2 shrink-0">
+        {!isStructureLocked && (
+          <button
+            type="button"
+            onClick={onOpenGroupModal}
+            title="Select & Group nodes"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+            <span>
+              {selectedNodeIds.length > 0
+                ? `Group (${selectedNodeIds.length})`
+                : 'Group'}
+            </span>
+          </button>
+        )}
+
         {selectedNodeIds.length > 0 && !isStructureLocked && (
           <button
             type="button"

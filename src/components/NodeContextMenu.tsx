@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { CopyPlus, Play, StickyNote, Trash2 } from 'lucide-react';
+import { CopyPlus, Play, StickyNote, Trash2, Ungroup } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
 
 export interface NodeContextMenuState {
@@ -26,6 +26,8 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
   const nodes = useWorkflowStore((s) => s.nodes);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+  const duplicateGroup = useWorkflowStore((s) => s.duplicateGroup);
+  const ungroupNodes = useWorkflowStore((s) => s.ungroupNodes);
   const addNode = useWorkflowStore((s) => s.addNode);
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const deleteNode = useWorkflowStore((s) => s.deleteNode);
@@ -53,6 +55,51 @@ export function NodeContextMenu({ menu, onClose }: NodeContextMenuProps) {
 
   const targetNode = nodes.find((n) => n.id === menu.nodeId);
   if (!targetNode) return null;
+
+  if (targetNode.type === 'groupNode') {
+    return (
+      <div
+        ref={menuRef}
+        style={{ top: menu.y, left: menu.x }}
+        onContextMenu={(e) => e.preventDefault()}
+        className="fixed z-50 w-52 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl py-1.5 backdrop-blur-md"
+      >
+        <button
+          type="button"
+          disabled={isStructureLocked}
+          onClick={() => {
+            duplicateGroup(targetNode.id);
+            onClose();
+          }}
+          className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors ${
+            isStructureLocked
+              ? 'text-[var(--af-text-subtle)] cursor-not-allowed'
+              : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer'
+          }`}
+        >
+          <CopyPlus className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+          <span>Duplicate Group</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={isStructureLocked}
+          onClick={() => {
+            ungroupNodes(targetNode.id);
+            onClose();
+          }}
+          className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium transition-colors ${
+            isStructureLocked
+              ? 'text-[var(--af-text-subtle)] cursor-not-allowed'
+              : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer'
+          }`}
+        >
+          <Ungroup className="w-3.5 h-3.5 text-[var(--af-text-muted)]" />
+          <span>Ungroup (Keep Nodes)</span>
+        </button>
+      </div>
+    );
+  }
 
   const isExecutable = EXECUTABLE_TYPES.has(targetNode.type);
   const selectedIds = nodes.filter((n) => n.selected).map((n) => n.id);

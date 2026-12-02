@@ -5,6 +5,7 @@ import {
   Columns2,
   Cpu,
   FileText,
+  FolderKanban,
   ImagePlus,
   Search,
   Sparkles,
@@ -30,6 +31,7 @@ const NODE_ICONS: Record<CustomNodeType, React.ReactNode> = {
   imageUpscalerNode: <Sparkles className="w-4 h-4 text-emerald-400" />,
   previewCompareNode: <Columns2 className="w-4 h-4 text-emerald-400" />,
   stickyNoteNode: <StickyNote className="w-4 h-4 text-amber-400" />,
+  groupNode: <FolderKanban className="w-4 h-4 text-orange-400" />,
 };
 
 export function SpotlightMenu({
