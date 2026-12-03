@@ -155,7 +155,7 @@ export function ImageUpscalerNode({
           }
         }}
         title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
-        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] aspect-video flex items-center justify-center ${
+        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] flex-1 min-h-[150px] flex items-center justify-center ${
           data.outputUrl ? 'cursor-zoom-in' : ''
         }`}
       >

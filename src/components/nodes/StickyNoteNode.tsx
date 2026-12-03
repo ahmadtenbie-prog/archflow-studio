@@ -63,13 +63,12 @@ export function StickyNoteNode({
         )}
       </div>
 
-      <div className="p-3">
+      <div className="p-3 flex-1 flex flex-col min-h-0">
         <textarea
           dir="auto"
-          rows={6}
           value={data.content}
           onChange={(e) => updateNodeData(id, { content: e.target.value })}
-          className="nodrag nowheel arch-scroll w-full bg-transparent text-xs leading-relaxed font-medium text-amber-950 placeholder:text-amber-800/60 focus:outline-none resize-none select-text"
+          className="nodrag nowheel arch-scroll flex-1 min-h-[110px] w-full bg-transparent text-xs leading-relaxed font-medium text-amber-950 placeholder:text-amber-800/60 focus:outline-none resize-none select-text"
           placeholder="Write architectural workflow notes or branch label..."
         />
       </div>

@@ -48,6 +48,8 @@ export function HomeDashboard() {
 
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
+  const studentName = useWorkflowStore((s) => s.studentName);
+  const setStudentName = useWorkflowStore((s) => s.setStudentName);
   const credits = useWorkflowStore((s) => s.credits);
   const maxCredits = useWorkflowStore((s) => s.maxCredits);
   const spaces = useWorkflowStore((s) => s.spaces);
@@ -121,17 +123,23 @@ export function HomeDashboard() {
       {/* Left Sidebar */}
       <aside className="hidden md:flex w-60 shrink-0 flex-col justify-between border-r border-[var(--af-border)] bg-[var(--af-surface)] p-4">
         <div className="space-y-6">
-          {/* Brand / Workspace Profile */}
+          {/* Brand / Student Profile */}
           <div className="flex items-center gap-3 px-2">
             <div className="w-9 h-9 rounded-xl bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center font-bold shadow-lg shadow-orange-500/20 shrink-0">
               <Layers className="w-4 h-4 stroke-[2.5]" />
             </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold tracking-wide text-[var(--af-text)] truncate">
-                ArchFlow Studio
-              </div>
+            <div className="min-w-0 flex-1">
+              <input
+                type="text"
+                dir="auto"
+                value={studentName}
+                onChange={(e) => setStudentName(e.target.value)}
+                aria-label="Student name"
+                title="Click to edit your name"
+                className="w-full bg-transparent text-xs font-bold tracking-wide text-[var(--af-text)] focus:outline-none focus:underline truncate"
+              />
               <div className="text-[11px] text-[var(--af-text-muted)] truncate">
-                Student Workspace
+                ArchFlow • Student Plan
               </div>
             </div>
           </div>
@@ -252,13 +260,13 @@ export function HomeDashboard() {
               <div className="relative z-10 max-w-2xl space-y-3">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F97316]/20 border border-[#F97316]/40 text-[11px] font-semibold text-[#F97316]">
                   <Sparkles className="w-3 h-3" />
-                  <span>Node-Based AI Architecture Studio</span>
+                  <span>ArchFlow Studio • مساحة الإبداع المعماري</span>
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Design, Iterate & Compare Architectural Renders
+                <h2 dir="rtl" className="text-2xl sm:text-3xl font-bold tracking-tight leading-snug">
+                  أهلاً بك يا م. {studentName || 'مبدع'} — مساحتك جاهزة للإبداع ✨
                 </h2>
-                <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                  Build modular AI pipelines with typed ports, named variant groups, Fal.ai / RunningHub / OpenRouter execution, and instant Before/After inspection.
+                <p dir="rtl" className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                  نتمنى لك رحلة تصميم ملهمة! ابنِ مسارات عمل معمارية متكاملة، جرّب بدائل الإضاءة والمواد، وقارن نتائجك بدقة فائقة في مكان واحد.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   <button

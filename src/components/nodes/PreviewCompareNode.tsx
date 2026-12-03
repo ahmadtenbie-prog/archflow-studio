@@ -85,7 +85,7 @@ export function PreviewCompareNode({
           setIsDragging(false);
           e.currentTarget.releasePointerCapture(e.pointerId);
         }}
-        className="nodrag nowheel relative w-full aspect-video rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] select-none cursor-ew-resize"
+        className="nodrag nowheel relative w-full flex-1 min-h-[180px] rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] select-none cursor-ew-resize"
       >
         {!hasAnyImage ? (
           <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--af-text-subtle)] px-6 text-center">

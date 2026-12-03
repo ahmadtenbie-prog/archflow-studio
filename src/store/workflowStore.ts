@@ -35,6 +35,7 @@ interface ToastState {
 
 interface WorkflowState {
   view: 'home' | 'canvas';
+  studentName: string;
   projectTitle: string;
   saveStatus: 'saved' | 'saving';
   theme: 'dark' | 'light';
@@ -57,6 +58,7 @@ interface WorkflowState {
   };
 
   setView: (view: 'home' | 'canvas') => void;
+  setStudentName: (name: string) => void;
   fetchConfiguredProviders: () => Promise<void>;
   setProjectTitle: (title: string) => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -203,6 +205,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
 
   return {
     view: 'home',
+    studentName: 'أحمد',
     projectTitle: 'Desert Villa — Concept Workflow',
     saveStatus: 'saved',
     theme: 'dark',
@@ -233,6 +236,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     },
 
     setView: (view) => set({ view }),
+    setStudentName: (studentName) => set({ studentName }),
 
     loadTemplate: (template) => {
       if (get().isStructureLocked) {

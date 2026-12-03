@@ -22,7 +22,14 @@ import {
   type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { AlertCircle, CheckCircle2, Info, Maximize } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Hand,
+  Info,
+  Maximize,
+  MousePointer2,
+} from 'lucide-react';
 import { HANDLE_TYPE_REGISTRY, PORT_COLORS } from '@/lib/constants';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import { useWorkflowStore } from '@/store/workflowStore';
@@ -95,6 +102,9 @@ function CanvasInner() {
   const [edgeMenu, setEdgeMenu] = useState<EdgeContextMenuState | null>(null);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>(
+    'select'
+  );
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
@@ -445,6 +455,10 @@ function CanvasInner() {
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             defaultEdgeOptions={{ type: 'workflowEdge' }}
+            selectionOnDrag={interactionMode === 'select'}
+            panOnDrag={interactionMode === 'pan' ? true : [1, 2]}
+            panOnScroll
+            panActivationKeyCode="Space"
             selectionMode={SelectionMode.Partial}
             multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
             onNodesChange={onNodesChange}
@@ -625,6 +639,35 @@ function CanvasInner() {
               </div>
             </>
           )}
+          <span className="h-3 w-px bg-[var(--af-border)]" />
+          <div className="flex items-center rounded-md bg-[var(--af-surface-2)] border border-[var(--af-border)] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setInteractionMode('select')}
+              title="Box Select Mode (Left-drag to select, Right/Middle-drag to pan)"
+              className={`flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                interactionMode === 'select'
+                  ? 'bg-[var(--af-accent)] text-[var(--af-accent-contrast)]'
+                  : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
+              }`}
+            >
+              <MousePointer2 className="w-3 h-3" />
+              <span>Select</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInteractionMode('pan')}
+              title="Hand Pan Mode (Left-drag to pan)"
+              className={`flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                interactionMode === 'pan'
+                  ? 'bg-[var(--af-accent)] text-[var(--af-accent-contrast)]'
+                  : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
+              }`}
+            >
+              <Hand className="w-3 h-3" />
+              <span>Pan</span>
+            </button>
+          </div>
           <span className="h-3 w-px bg-[var(--af-border)]" />
           <button
             type="button"

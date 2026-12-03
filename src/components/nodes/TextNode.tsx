@@ -128,19 +128,18 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
       </div>
 
       {/* Multiline Prompt Textarea */}
-      <div className="space-y-1">
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+      <div className="space-y-1 flex-1 flex flex-col min-h-0">
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)] shrink-0">
           Architectural Prompt
         </label>
         <textarea
           dir="auto"
-          rows={5}
           value={data.text}
           onChange={(e) =>
             updateNodeData(id, { text: e.target.value, activePresetId: undefined })
           }
           placeholder="Describe materials, lighting, massing, and camera lens..."
-          className="nodrag nowheel arch-scroll w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-2 text-xs leading-relaxed text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)] resize-none select-text"
+          className="nodrag nowheel arch-scroll flex-1 min-h-[110px] w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-2 text-xs leading-relaxed text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)] resize-none select-text"
         />
       </div>
 

@@ -55,7 +55,7 @@ export function ListNode({ id, data, selected }: NodeProps<ListFlowNode>) {
         </button>
       </div>
 
-      <div className="nodrag nowheel arch-scroll max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+      <div className="nodrag nowheel arch-scroll flex-1 min-h-[100px] overflow-y-auto space-y-1.5 pr-0.5">
         {items.map((item, idx) => {
           const isActive = idx === activeIndex;
           return (

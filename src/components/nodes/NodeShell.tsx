@@ -78,7 +78,7 @@ export function NodeShell({
       </div>
 
       {/* Body */}
-      <div className="p-3.5 space-y-3">{children}</div>
+      <div className="p-3.5 space-y-3 flex-1 flex flex-col min-h-0">{children}</div>
     </div>
   );
 }
