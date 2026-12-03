@@ -814,7 +814,19 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       }
       get().pushHistory();
       set({
-        nodes: get().nodes.filter((n) => n.id !== nodeId),
+        nodes: get()
+          .nodes.filter((n) => n.id !== nodeId)
+          .map((n) =>
+            n.type === 'groupNode' && n.data.memberIds.includes(nodeId)
+              ? ({
+                  ...n,
+                  data: {
+                    ...n.data,
+                    memberIds: n.data.memberIds.filter((id) => id !== nodeId),
+                  },
+                } as AppNode)
+              : n
+          ),
         edges: get().edges.filter((e) => e.source !== nodeId && e.target !== nodeId),
       });
       triggerAutoSave();

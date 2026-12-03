@@ -524,6 +524,36 @@ function CanvasInner() {
           </ReactFlow>
         )}
 
+        {/* Floating Multi-Selection Bar */}
+        {(() => {
+          const selectedMemberIds = nodes
+            .filter((n) => n.selected && n.type !== 'groupNode')
+            .map((n) => n.id);
+          if (selectedMemberIds.length < 2 || isStructureLocked) return null;
+          return (
+            <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-accent)]/50 shadow-2xl backdrop-blur-md text-xs">
+              <span className="font-semibold text-[var(--af-text)] px-1">
+                {selectedMemberIds.length} selected
+              </span>
+              <span className="h-3.5 w-px bg-[var(--af-border)]" />
+              <button
+                type="button"
+                onClick={() => setGroupModalOpen(true)}
+                className="px-2.5 py-1 rounded-lg bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] font-semibold transition-colors cursor-pointer"
+              >
+                Create Group
+              </button>
+              <button
+                type="button"
+                onClick={() => duplicateBranch(selectedMemberIds)}
+                className="px-2.5 py-1 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] border border-[var(--af-border)] text-[var(--af-text)] font-medium transition-colors cursor-pointer"
+              >
+                Duplicate Branch
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Port Type Legend & Fit View Quick Pill */}
         <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] backdrop-blur-md text-[11px] text-[var(--af-text-muted)] shadow-xl">
           <span className="flex items-center gap-1.5">
