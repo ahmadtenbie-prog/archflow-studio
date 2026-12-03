@@ -10,6 +10,7 @@ import {
 import type {
   AppNode,
   CustomNodeType,
+  ExecutionProvider,
   GroupTintId,
   PendingConnection,
   PortType,
@@ -69,6 +70,13 @@ interface WorkflowState {
     runninghub: boolean;
     openrouter: boolean;
   };
+  apiSettings: {
+    runninghubKey: string;
+    runninghubBaseUrl: string;
+    runninghubDefaultWorkflowId: string;
+    falKey: string;
+    openrouterKey: string;
+  };
 
   setView: (view: 'home' | 'canvas') => void;
   setRole: (role: 'student' | 'instructor') => void;
@@ -91,6 +99,17 @@ interface WorkflowState {
   removeSharedItem: (itemId: string) => void;
   useSharedItem: (item: SharedBoardItem) => void;
   hydrateSharedItems: () => void;
+  hydrateApiSettings: () => void;
+  setApiSettings: (
+    patch: Partial<{
+      runninghubKey: string;
+      runninghubBaseUrl: string;
+      runninghubDefaultWorkflowId: string;
+      falKey: string;
+      openrouterKey: string;
+    }>
+  ) => void;
+  applyProviderToAllNodes: (provider: ExecutionProvider) => void;
   fetchConfiguredProviders: () => Promise<void>;
   setProjectTitle: (title: string) => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -271,10 +290,82 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       runninghub: false,
       openrouter: false,
     },
+    apiSettings: {
+      runninghubKey: '',
+      runninghubBaseUrl: 'https://www.runninghub.ai',
+      runninghubDefaultWorkflowId: '',
+      falKey: '',
+      openrouterKey: '',
+    },
 
     setView: (view) => set({ view }),
     setRole: (role) => set({ role }),
     setStudentName: (studentName) => set({ studentName }),
+
+    hydrateApiSettings: () => {
+      if (typeof window === 'undefined') return;
+      try {
+        const raw = window.localStorage.getItem('archflow-api-keys-v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<{
+            runninghubKey: string;
+            runninghubBaseUrl: string;
+            runninghubDefaultWorkflowId: string;
+            falKey: string;
+            openrouterKey: string;
+          }>;
+          set({
+            apiSettings: {
+              ...get().apiSettings,
+              ...parsed,
+            },
+          });
+        }
+      } catch {
+        // ignore storage errors
+      }
+    },
+
+    setApiSettings: (patch) => {
+      const next = { ...get().apiSettings, ...patch };
+      set({ apiSettings: next });
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem('archflow-api-keys-v1', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+
+    applyProviderToAllNodes: (provider) => {
+      const defaultWf = get().apiSettings.runninghubDefaultWorkflowId.trim();
+      set({
+        nodes: get().nodes.map((n) => {
+          if (n.type === 'imageGeneratorNode' || n.type === 'imageUpscalerNode') {
+            return {
+              ...n,
+              data: {
+                ...n.data,
+                provider,
+                workflowId:
+                  provider === 'runninghub' && !n.data.workflowId && defaultWf
+                    ? defaultWf
+                    : n.data.workflowId,
+              },
+            } as AppNode;
+          }
+          return n;
+        }),
+      });
+      triggerAutoSave();
+      get().showToast(
+        provider === 'runninghub'
+          ? 'تم تحويل جميع عقد التوليد والتحسين إلى RunningHub'
+          : `تم تحويل جميع العقد إلى ${provider}`,
+        'success'
+      );
+    },
 
     hydrateSharedItems: () => {
       if (typeof window === 'undefined') return;
@@ -1401,10 +1492,28 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       }, 120);
 
       try {
+        const { apiSettings } = get();
+        const apiHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (apiSettings.runninghubKey.trim()) {
+          apiHeaders['x-runninghub-key'] = apiSettings.runninghubKey.trim();
+        }
+        if (apiSettings.runninghubBaseUrl.trim()) {
+          apiHeaders['x-runninghub-base-url'] =
+            apiSettings.runninghubBaseUrl.trim();
+        }
+        if (apiSettings.falKey.trim()) {
+          apiHeaders['x-fal-key'] = apiSettings.falKey.trim();
+        }
+        if (apiSettings.openrouterKey.trim()) {
+          apiHeaders['x-openrouter-key'] = apiSettings.openrouterKey.trim();
+        }
+
         if (node.type === 'promptEnhancerNode') {
           const res = await fetch('/api/prompt', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiHeaders,
             body: JSON.stringify({
               prompt: upstreamText,
               provider: node.data.provider ?? 'mock',
@@ -1435,14 +1544,17 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         } else if (node.type === 'imageGeneratorNode') {
           const res = await fetch('/api/generate', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiHeaders,
             body: JSON.stringify({
               prompt: upstreamText ?? '',
               provider: node.data.provider ?? 'mock',
               model: node.data.model,
               aspectRatio: node.data.aspectRatio,
               referenceImageUrl: upstreamImage,
-              workflowId: node.data.workflowId,
+              workflowId:
+                node.data.workflowId?.trim() ||
+                apiSettings.runninghubDefaultWorkflowId.trim() ||
+                undefined,
             }),
           });
           const json = (await res.json()) as {
@@ -1469,13 +1581,16 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         } else if (node.type === 'imageUpscalerNode') {
           const res = await fetch('/api/upscale', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: apiHeaders,
             body: JSON.stringify({
               imageUrl: upstreamImage,
               provider: node.data.provider ?? 'mock',
               scale: node.data.scale,
               creativity: node.data.creativity,
-              workflowId: node.data.workflowId,
+              workflowId:
+                node.data.workflowId?.trim() ||
+                apiSettings.runninghubDefaultWorkflowId.trim() ||
+                undefined,
             }),
           });
           const json = (await res.json()) as {

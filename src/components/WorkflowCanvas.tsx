@@ -49,6 +49,7 @@ import { LightboxModal } from './LightboxModal';
 import { GroupModal } from './GroupModal';
 import { TemplatesModal } from './TemplatesModal';
 import { ShareModal } from './ShareModal';
+import { ApiSettingsModal } from './ApiSettingsModal';
 import {
   NodeContextMenu,
   type NodeContextMenuState,
@@ -104,6 +105,7 @@ function CanvasInner() {
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>(
     'select'
   );
@@ -441,6 +443,7 @@ function CanvasInner() {
         onOpenGroupModal={() => setGroupModalOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenShare={() => setShareOpen(true)}
+        onOpenApiSettings={() => setApiSettingsOpen(true)}
       />
 
       <div
@@ -732,6 +735,12 @@ function CanvasInner() {
       />
       {shareOpen && (
         <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
+      )}
+      {apiSettingsOpen && (
+        <ApiSettingsModal
+          isOpen={apiSettingsOpen}
+          onClose={() => setApiSettingsOpen(false)}
+        />
       )}
       <LightboxModal />
     </div>

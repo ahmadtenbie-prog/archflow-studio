@@ -12,6 +12,7 @@ import {
   LayoutTemplate,
   LogIn,
   Moon,
+  Plug,
   Plus,
   Search,
   Share2,
@@ -26,6 +27,7 @@ import { LightboxModal } from './LightboxModal';
 import { InstructorPanel } from './InstructorPanel';
 import { StudentAuthModal } from './StudentAuthModal';
 import { ShareModal } from './ShareModal';
+import { ApiSettingsModal } from './ApiSettingsModal';
 
 type DashboardTab = 'home' | 'projects' | 'templates' | 'assets' | 'instructor';
 
@@ -55,6 +57,7 @@ export function HomeDashboard() {
   const [search, setSearch] = useState('');
   const [authOpen, setAuthOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
 
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
@@ -248,6 +251,15 @@ export function HomeDashboard() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setApiSettingsOpen(true)}
+              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-border)] bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer"
+            >
+              <Plug className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+              <span>ربط الـ API</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setTab('instructor')}
@@ -564,6 +576,12 @@ export function HomeDashboard() {
       )}
       {shareOpen && (
         <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
+      )}
+      {apiSettingsOpen && (
+        <ApiSettingsModal
+          isOpen={apiSettingsOpen}
+          onClose={() => setApiSettingsOpen(false)}
+        />
       )}
       <LightboxModal />
     </div>

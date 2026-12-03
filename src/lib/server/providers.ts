@@ -61,12 +61,15 @@ export function getMockUpscaledImage(inputUrl: string): string {
 export async function runRunningHubWorkflow(params: {
   workflowId: string;
   nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[];
+  apiKey?: string;
+  baseUrl?: string;
 }): Promise<{ taskId: string; imageUrl: string }> {
-  const apiKey = process.env.RUNNINGHUB_API_KEY?.trim();
-  const baseUrl = (process.env.RUNNINGHUB_BASE_URL?.trim() || 'https://www.runninghub.ai').replace(
-    /\/+$/,
-    ''
-  );
+  const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const baseUrl = (
+    params.baseUrl?.trim() ||
+    process.env.RUNNINGHUB_BASE_URL?.trim() ||
+    'https://www.runninghub.ai'
+  ).replace(/\/+$/, '');
 
   if (!apiKey) {
     throw new Error('RUNNINGHUB_API_KEY is not configured');
@@ -144,4 +147,61 @@ export async function runRunningHubWorkflow(params: {
   }
 
   throw new Error('RunningHub workflow timed out after 40 seconds');
+}
+
+export async function testRunningHubConnection(params: {
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const baseUrl = (
+    params.baseUrl?.trim() ||
+    process.env.RUNNINGHUB_BASE_URL?.trim() ||
+    'https://www.runninghub.ai'
+  ).replace(/\/+$/, '');
+
+  if (!apiKey) {
+    return { ok: false, message: 'مفتاح RunningHub غير مُدخل' };
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/task/openapi/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey, taskId: 'archflow-ping-check' }),
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, message: `مفتاح غير صالح (${res.status})` };
+    }
+
+    const json = (await res.json().catch(() => ({}))) as {
+      code?: number;
+      msg?: string;
+    };
+
+    const msgLower = (json.msg || '').toLowerCase();
+    if (
+      json.code === 401 ||
+      json.code === 403 ||
+      msgLower.includes('apikey') ||
+      msgLower.includes('api key') ||
+      msgLower.includes('unauthorized')
+    ) {
+      return {
+        ok: false,
+        message: json.msg || 'فشل التحقق من مفتاح RunningHub',
+      };
+    }
+
+    return {
+      ok: true,
+      message: `متصل بنجاح بـ ${baseUrl}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'تعذر الوصول إلى خادم RunningHub',
+    };
+  }
 }

@@ -14,6 +14,7 @@ import {
   Lock,
   Moon,
   Play,
+  Plug,
   Plus,
   Redo2,
   Share2,
@@ -28,6 +29,7 @@ interface TopNavBarProps {
   onOpenGroupModal: () => void;
   onOpenTemplates: () => void;
   onOpenShare: () => void;
+  onOpenApiSettings: () => void;
 }
 
 export function TopNavBar({
@@ -35,6 +37,7 @@ export function TopNavBar({
   onOpenGroupModal,
   onOpenTemplates,
   onOpenShare,
+  onOpenApiSettings,
 }: TopNavBarProps) {
   const setView = useWorkflowStore((s) => s.setView);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
@@ -58,6 +61,16 @@ export function TopNavBar({
   const activeSpaceId = useWorkflowStore((s) => s.activeSpaceId);
   const createNewSpace = useWorkflowStore((s) => s.createNewSpace);
   const switchSpace = useWorkflowStore((s) => s.switchSpace);
+  const apiSettings = useWorkflowStore((s) => s.apiSettings);
+  const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+
+  const isApiLive =
+    Boolean(apiSettings.runninghubKey.trim()) ||
+    Boolean(apiSettings.falKey.trim()) ||
+    Boolean(apiSettings.openrouterKey.trim()) ||
+    configuredProviders.runninghub ||
+    configuredProviders.fal ||
+    configuredProviders.openrouter;
 
   const [spacesOpen, setSpacesOpen] = useState(false);
   const spacesRef = useRef<HTMLDivElement>(null);
@@ -285,6 +298,23 @@ export function TopNavBar({
           <kbd className="ml-1 px-1.5 py-0.5 text-[10px] font-semibold bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] rounded">
             Space
           </kbd>
+        </button>
+
+        {/* API Settings Button */}
+        <button
+          type="button"
+          onClick={onOpenApiSettings}
+          title="ربط الـ API (RunningHub / Fal / OpenRouter)"
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+            isApiLive
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25'
+              : 'bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
+          }`}
+        >
+          <Plug className="w-3.5 h-3.5" />
+          <span className="hidden md:inline">
+            {isApiLive ? 'API: Live' : 'API: Mock'}
+          </span>
         </button>
 
         {/* Student Credits Badge */}

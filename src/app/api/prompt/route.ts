@@ -21,7 +21,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+    const openRouterKey =
+      request.headers.get('x-openrouter-key')?.trim() ||
+      process.env.OPENROUTER_API_KEY?.trim();
 
     if (requestedProvider === 'mock' || !openRouterKey) {
       await new Promise((r) => setTimeout(r, 900));

@@ -32,8 +32,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const falKey = process.env.FAL_KEY?.trim();
-    const rhKey = process.env.RUNNINGHUB_API_KEY?.trim();
+    const falKey =
+      request.headers.get('x-fal-key')?.trim() || process.env.FAL_KEY?.trim();
+    const rhKey =
+      request.headers.get('x-runninghub-key')?.trim() ||
+      process.env.RUNNINGHUB_API_KEY?.trim();
+    const rhBaseUrl =
+      request.headers.get('x-runninghub-base-url')?.trim() ||
+      process.env.RUNNINGHUB_BASE_URL?.trim();
 
     if (
       requestedProvider === 'mock' ||
@@ -141,6 +147,8 @@ export async function POST(request: Request) {
           fieldValue: scale === '4x' ? '4' : '2',
         },
       ],
+      apiKey: rhKey,
+      baseUrl: rhBaseUrl,
     });
 
     return NextResponse.json({
