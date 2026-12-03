@@ -72,6 +72,9 @@ function CanvasInner() {
   const redo = useWorkflowStore((s) => s.redo);
   const setTheme = useWorkflowStore((s) => s.setTheme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
+  const fetchConfiguredProviders = useWorkflowStore(
+    (s) => s.fetchConfiguredProviders
+  );
   const showToast = useWorkflowStore((s) => s.showToast);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const toast = useWorkflowStore((s) => s.toast);
@@ -92,7 +95,7 @@ function CanvasInner() {
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
-  // Sync persisted theme from localStorage after mount without SSR hydration mismatch
+  // Sync persisted theme from localStorage and check server provider status
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem('archflow-theme');
@@ -102,7 +105,8 @@ function CanvasInner() {
     } catch {
       // ignore storage errors
     }
-  }, [setTheme]);
+    fetchConfiguredProviders();
+  }, [setTheme, fetchConfiguredProviders]);
 
   const nodeTypes = useMemo(
     () => ({

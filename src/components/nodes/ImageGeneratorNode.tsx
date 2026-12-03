@@ -2,9 +2,10 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { ChevronDown, Cpu, Maximize2 } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cpu, Maximize2 } from 'lucide-react';
 import type {
   AspectRatio,
+  ExecutionProvider,
   GeneratorModel,
   ImageGeneratorFlowNode,
 } from '@/types/workflow';
@@ -50,8 +51,11 @@ export function ImageGeneratorNode({
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const runNode = useWorkflowStore((s) => s.runNode);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
   const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
   const ratioMenuRef = useRef<HTMLDivElement>(null);
+
+  const provider: ExecutionProvider = data.provider ?? 'mock';
 
   useEffect(() => {
     if (!ratioMenuOpen) return;
@@ -81,6 +85,49 @@ export function ImageGeneratorNode({
       widthClass="w-[330px]"
       accentDotColor={PORT_COLORS.image}
     >
+      {/* Provider Selector */}
+      <div className="space-y-1">
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+          Execution Provider
+        </label>
+        <select
+          value={provider}
+          onChange={(e) =>
+            updateNodeData(id, {
+              provider: e.target.value as ExecutionProvider,
+              errorMessage: null,
+            })
+          }
+          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
+        >
+          <option value="mock">Mock Mode (Local)</option>
+          <option value="fal">
+            Fal.ai {configuredProviders.fal ? '● Live' : '(Mock Fallback)'}
+          </option>
+          <option value="runninghub">
+            RunningHub ComfyUI{' '}
+            {configuredProviders.runninghub ? '● Live' : '(Mock Fallback)'}
+          </option>
+        </select>
+      </div>
+
+      {provider === 'runninghub' && (
+        <div className="space-y-1">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+            RunningHub Workflow ID
+          </label>
+          <input
+            type="text"
+            value={data.workflowId ?? ''}
+            onChange={(e) =>
+              updateNodeData(id, { workflowId: e.target.value })
+            }
+            placeholder="e.g., 1894562310982"
+            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
+          />
+        </div>
+      )}
+
       {/* Controls Grid */}
       <div className="grid grid-cols-2 gap-2.5">
         <div ref={ratioMenuRef} className="relative space-y-1">
@@ -157,6 +204,13 @@ export function ImageGeneratorNode({
         onRun={() => runNode(id)}
         label="Generate"
       />
+
+      {data.errorMessage && (
+        <div className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span className="leading-snug">{data.errorMessage}</span>
+        </div>
+      )}
 
       {/* Preview */}
       <div

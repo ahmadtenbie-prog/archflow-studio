@@ -37,7 +37,13 @@ interface WorkflowState {
   lightboxImage: { url: string; title: string } | null;
   toast: ToastState | null;
   isRunningAll: boolean;
+  configuredProviders: {
+    fal: boolean;
+    runninghub: boolean;
+    openrouter: boolean;
+  };
 
+  fetchConfiguredProviders: () => Promise<void>;
   setProjectTitle: (title: string) => void;
   setTheme: (theme: 'dark' | 'light') => void;
   toggleTheme: () => void;
@@ -99,10 +105,13 @@ function createDefaultNodeData(type: CustomNodeType): AppNode['data'] {
     case 'promptEnhancerNode':
       return {
         label: 'Prompt Enhancer',
+        provider: 'mock',
+        model: 'openai/gpt-4o-mini',
         enhancedText: '',
         status: 'idle',
         progress: 0,
         creditCost: 1,
+        errorMessage: null,
       };
     case 'mediaUploadNode':
       return {
@@ -113,22 +122,28 @@ function createDefaultNodeData(type: CustomNodeType): AppNode['data'] {
     case 'imageGeneratorNode':
       return {
         label: 'Image Generator',
+        provider: 'mock',
         aspectRatio: '16:9',
         model: 'Flux Pro',
+        workflowId: '',
         outputUrl: null,
         status: 'idle',
         progress: 0,
         creditCost: 2,
+        errorMessage: null,
       };
     case 'imageUpscalerNode':
       return {
         label: 'Image Upscaler',
+        provider: 'mock',
         scale: '4x',
         creativity: 45,
+        workflowId: '',
         outputUrl: null,
         status: 'idle',
         progress: 0,
         creditCost: 3,
+        errorMessage: null,
       };
     case 'previewCompareNode':
       return { label: 'Preview Compare' };
@@ -172,6 +187,27 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     lightboxImage: null,
     toast: null,
     isRunningAll: false,
+    configuredProviders: {
+      fal: false,
+      runninghub: false,
+      openrouter: false,
+    },
+
+    fetchConfiguredProviders: async () => {
+      try {
+        const res = await fetch('/api/providers');
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          ok?: boolean;
+          providers?: { fal: boolean; runninghub: boolean; openrouter: boolean };
+        };
+        if (json.ok && json.providers) {
+          set({ configuredProviders: json.providers });
+        }
+      } catch {
+        // ignore network errors during provider check
+      }
+    },
 
     setTheme: (theme) => {
       set({ theme });
@@ -940,62 +976,143 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         ),
       }));
 
-      get().updateNodeData(nodeId, { status: 'running', progress: 5 });
+      get().updateNodeData(nodeId, {
+        status: 'running',
+        progress: 8,
+        errorMessage: null,
+      });
 
-      const durationMs = node.type === 'promptEnhancerNode' ? 1500 : 2000;
-      const stepMs = 50;
-      const steps = durationMs / stepMs;
-
-      for (let i = 1; i <= steps; i++) {
-        await new Promise((r) => setTimeout(r, stepMs));
-        const pct = Math.min(98, Math.round((i / steps) * 100));
+      let currentPct = 8;
+      const progressTimer = setInterval(() => {
+        currentPct = Math.min(88, currentPct + 6);
         set({
           nodes: get().nodes.map((n) =>
-            n.id === nodeId ? ({ ...n, data: { ...n.data, progress: pct } } as AppNode) : n
+            n.id === nodeId
+              ? ({ ...n, data: { ...n.data, progress: currentPct } } as AppNode)
+              : n
           ),
         });
-      }
+      }, 120);
 
-      // Produce realistic mock output
-      if (node.type === 'promptEnhancerNode') {
-        const enhanced = `${upstreamText} — enhanced with volumetric golden-hour rim lighting, 24mm tilt-shift architectural lens, f/8, V-Ray physical sun & sky, 8K PBR material fidelity.`;
-        get().updateNodeData(nodeId, {
-          enhancedText: enhanced,
-          status: 'completed',
-          progress: 100,
-        });
-      } else if (node.type === 'imageGeneratorNode') {
-        const lower = (upstreamText ?? '').toLowerCase();
-        const isInterior =
-          lower.includes('interior') ||
-          lower.includes('living') ||
-          lower.includes('travertine') ||
-          lower.includes('oak');
-        const outputUrl = isInterior
-          ? '/renders/daylight-interior.jpg'
-          : '/renders/villa-base.jpg';
-        get().updateNodeData(nodeId, {
-          outputUrl,
-          status: 'completed',
-          progress: 100,
-        });
-      } else if (node.type === 'imageUpscalerNode') {
-        const outputUrl =
-          upstreamImage === '/renders/daylight-interior.jpg'
-            ? '/renders/daylight-interior.jpg'
-            : '/renders/villa-upscaled.jpg';
-        get().updateNodeData(nodeId, {
-          outputUrl,
-          status: 'completed',
-          progress: 100,
-        });
-      }
+      try {
+        if (node.type === 'promptEnhancerNode') {
+          const res = await fetch('/api/prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: upstreamText,
+              provider: node.data.provider ?? 'mock',
+              model: node.data.model ?? 'openai/gpt-4o-mini',
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            enhancedText?: string;
+            fallbackReason?: string;
+            error?: string;
+          };
 
-      set((state) => ({
-        edges: state.edges.map((e) =>
-          e.target === nodeId || e.source === nodeId ? { ...e, animated: false } : e
-        ),
-      }));
+          if (!res.ok || !json.ok || !json.enhancedText) {
+            throw new Error(json.error || 'Prompt enhancement failed');
+          }
+
+          if (json.fallbackReason) {
+            get().showToast(json.fallbackReason, 'info');
+          }
+
+          get().updateNodeData(nodeId, {
+            enhancedText: json.enhancedText,
+            status: 'completed',
+            progress: 100,
+            errorMessage: null,
+          });
+        } else if (node.type === 'imageGeneratorNode') {
+          const res = await fetch('/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: upstreamText ?? '',
+              provider: node.data.provider ?? 'mock',
+              model: node.data.model,
+              aspectRatio: node.data.aspectRatio,
+              referenceImageUrl: upstreamImage,
+              workflowId: node.data.workflowId,
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            imageUrl?: string;
+            fallbackReason?: string;
+            error?: string;
+          };
+
+          if (!res.ok || !json.ok || !json.imageUrl) {
+            throw new Error(json.error || 'Image generation failed');
+          }
+
+          if (json.fallbackReason) {
+            get().showToast(json.fallbackReason, 'info');
+          }
+
+          get().updateNodeData(nodeId, {
+            outputUrl: json.imageUrl,
+            status: 'completed',
+            progress: 100,
+            errorMessage: null,
+          });
+        } else if (node.type === 'imageUpscalerNode') {
+          const res = await fetch('/api/upscale', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageUrl: upstreamImage,
+              provider: node.data.provider ?? 'mock',
+              scale: node.data.scale,
+              creativity: node.data.creativity,
+              workflowId: node.data.workflowId,
+            }),
+          });
+          const json = (await res.json()) as {
+            ok: boolean;
+            imageUrl?: string;
+            fallbackReason?: string;
+            error?: string;
+          };
+
+          if (!res.ok || !json.ok || !json.imageUrl) {
+            throw new Error(json.error || 'Image upscaling failed');
+          }
+
+          if (json.fallbackReason) {
+            get().showToast(json.fallbackReason, 'info');
+          }
+
+          get().updateNodeData(nodeId, {
+            outputUrl: json.imageUrl,
+            status: 'completed',
+            progress: 100,
+            errorMessage: null,
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Execution failed';
+        set((state) => ({ credits: state.credits + creditCost }));
+        get().updateNodeData(nodeId, {
+          status: 'error',
+          progress: 0,
+          errorMessage: msg,
+        });
+        get().showToast(msg, 'error');
+      } finally {
+        clearInterval(progressTimer);
+        set((state) => ({
+          edges: state.edges.map((e) =>
+            e.target === nodeId || e.source === nodeId
+              ? { ...e, animated: false }
+              : e
+          ),
+        }));
+      }
     },
 
     runAll: async () => {

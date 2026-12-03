@@ -30,6 +30,7 @@ export const INITIAL_NODES: AppNode[] = [
     position: { x: 430, y: 220 },
     data: {
       label: 'Image Generator',
+      provider: 'mock',
       aspectRatio: '16:9',
       model: 'Flux Pro',
       outputUrl: null,
@@ -44,6 +45,7 @@ export const INITIAL_NODES: AppNode[] = [
     position: { x: 840, y: 220 },
     data: {
       label: 'Image Upscaler',
+      provider: 'mock',
       scale: '4x',
       creativity: 45,
       outputUrl: null,

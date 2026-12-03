@@ -2,8 +2,12 @@
 
 import React from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { Sparkles, Maximize2 } from 'lucide-react';
-import type { ImageUpscalerFlowNode, UpscaleScale } from '@/types/workflow';
+import { AlertCircle, Maximize2, Sparkles } from 'lucide-react';
+import type {
+  ExecutionProvider,
+  ImageUpscalerFlowNode,
+  UpscaleScale,
+} from '@/types/workflow';
 import { PORT_COLORS } from '@/lib/constants';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { NodeRunButton, NodeShell } from './NodeShell';
@@ -19,6 +23,9 @@ export function ImageUpscalerNode({
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const runNode = useWorkflowStore((s) => s.runNode);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+
+  const provider: ExecutionProvider = data.provider ?? 'mock';
 
   return (
     <NodeShell
@@ -29,6 +36,49 @@ export function ImageUpscalerNode({
       widthClass="w-[310px]"
       accentDotColor={PORT_COLORS.image}
     >
+      {/* Provider Selector */}
+      <div className="space-y-1">
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+          Execution Provider
+        </label>
+        <select
+          value={provider}
+          onChange={(e) =>
+            updateNodeData(id, {
+              provider: e.target.value as ExecutionProvider,
+              errorMessage: null,
+            })
+          }
+          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
+        >
+          <option value="mock">Mock Mode (Local)</option>
+          <option value="fal">
+            Fal.ai Clarity {configuredProviders.fal ? '● Live' : '(Mock Fallback)'}
+          </option>
+          <option value="runninghub">
+            RunningHub ComfyUI{' '}
+            {configuredProviders.runninghub ? '● Live' : '(Mock Fallback)'}
+          </option>
+        </select>
+      </div>
+
+      {provider === 'runninghub' && (
+        <div className="space-y-1">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+            RunningHub Workflow ID
+          </label>
+          <input
+            type="text"
+            value={data.workflowId ?? ''}
+            onChange={(e) =>
+              updateNodeData(id, { workflowId: e.target.value })
+            }
+            placeholder="e.g., 1894562310982"
+            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
+          />
+        </div>
+      )}
+
       {/* Scale Selector */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
@@ -85,6 +135,13 @@ export function ImageUpscalerNode({
         onRun={() => runNode(id)}
         label="Upscale"
       />
+
+      {data.errorMessage && (
+        <div className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span className="leading-snug">{data.errorMessage}</span>
+        </div>
+      )}
 
       {/* Inline Preview */}
       <div

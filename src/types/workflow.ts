@@ -10,6 +10,10 @@ export type GeneratorModel = 'Flux Dev' | 'Flux Pro' | 'Nano Banana';
 
 export type UpscaleScale = '2x' | '4x';
 
+export type ExecutionProvider = 'mock' | 'fal' | 'runninghub';
+
+export type PromptProvider = 'mock' | 'openrouter';
+
 export interface TextNodeData extends Record<string, unknown> {
   label: string;
   text: string;
@@ -18,10 +22,13 @@ export interface TextNodeData extends Record<string, unknown> {
 
 export interface PromptEnhancerNodeData extends Record<string, unknown> {
   label: string;
+  provider: PromptProvider;
+  model: string;
   enhancedText: string;
   status: NodeStatus;
   progress: number;
   creditCost: number;
+  errorMessage?: string | null;
 }
 
 export interface MediaUploadNodeData extends Record<string, unknown> {
@@ -34,22 +41,28 @@ export interface MediaUploadNodeData extends Record<string, unknown> {
 
 export interface ImageGeneratorNodeData extends Record<string, unknown> {
   label: string;
+  provider: ExecutionProvider;
   aspectRatio: AspectRatio;
   model: GeneratorModel;
+  workflowId?: string;
   outputUrl: string | null;
   status: NodeStatus;
   progress: number;
   creditCost: number;
+  errorMessage?: string | null;
 }
 
 export interface ImageUpscalerNodeData extends Record<string, unknown> {
   label: string;
+  provider: ExecutionProvider;
   scale: UpscaleScale;
   creativity: number;
+  workflowId?: string;
   outputUrl: string | null;
   status: NodeStatus;
   progress: number;
   creditCost: number;
+  errorMessage?: string | null;
 }
 
 export interface PreviewCompareNodeData extends Record<string, unknown> {
