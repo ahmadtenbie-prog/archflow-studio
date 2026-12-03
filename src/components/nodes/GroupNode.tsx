@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
-import type { NodeProps } from '@xyflow/react';
+import { NodeResizer, type NodeProps } from '@xyflow/react';
 import { CopyPlus, FolderKanban, Ungroup } from 'lucide-react';
 import type { GroupFlowNode } from '@/types/workflow';
 import { GROUP_TINTS } from '@/lib/constants';
@@ -11,6 +11,7 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupFlowNode>) {
   const renameGroup = useWorkflowStore((s) => s.renameGroup);
   const duplicateGroup = useWorkflowStore((s) => s.duplicateGroup);
   const ungroupNodes = useWorkflowStore((s) => s.ungroupNodes);
+  const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const recordedRenameHistory = useRef(false);
 
@@ -19,8 +20,10 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupFlowNode>) {
   return (
     <div
       style={{
-        width: data.width,
-        height: data.height,
+        minWidth: 320,
+        minHeight: 220,
+        width: '100%',
+        height: '100%',
         backgroundColor: tint.bg,
         borderColor: selected ? tint.color : tint.border,
       }}
@@ -28,6 +31,25 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupFlowNode>) {
         selected ? 'shadow-2xl' : ''
       }`}
     >
+      <NodeResizer
+        isVisible={Boolean(selected) && !isStructureLocked}
+        minWidth={320}
+        minHeight={220}
+        onResizeEnd={(_e, params) => {
+          updateNodeData(id, {
+            width: Math.round(params.width),
+            height: Math.round(params.height),
+          });
+        }}
+        lineStyle={{ borderColor: tint.color }}
+        handleStyle={{
+          width: 10,
+          height: 10,
+          borderRadius: 3,
+          backgroundColor: tint.color,
+          border: '1.5px solid var(--af-surface)',
+        }}
+      />
       {/* Draggable Top Header */}
       <div
         style={{ borderBottomColor: tint.border }}

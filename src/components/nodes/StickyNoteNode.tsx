@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import type { NodeProps } from '@xyflow/react';
+import { NodeResizer, type NodeProps } from '@xyflow/react';
 import { StickyNote, Trash2 } from 'lucide-react';
 import type { StickyNoteFlowNode } from '@/types/workflow';
 import { useWorkflowStore } from '@/store/workflowStore';
@@ -17,12 +17,25 @@ export function StickyNoteNode({
 
   return (
     <div
-      className={`w-[320px] rounded-xl bg-[var(--af-sticky-bg)] text-[var(--af-sticky-text)] shadow-xl border transition-all ${
+      className={`w-full h-full min-w-[260px] min-h-[160px] rounded-xl bg-[var(--af-sticky-bg)] text-[var(--af-sticky-text)] shadow-xl border transition-all flex flex-col ${
         selected
           ? 'border-[var(--af-accent)] ring-2 ring-[var(--af-accent)]/50'
           : 'border-[var(--af-sticky-border)]'
       }`}
     >
+      <NodeResizer
+        isVisible={Boolean(selected) && !isStructureLocked}
+        minWidth={220}
+        minHeight={140}
+        lineStyle={{ borderColor: 'var(--af-accent)' }}
+        handleStyle={{
+          width: 9,
+          height: 9,
+          borderRadius: 3,
+          backgroundColor: 'var(--af-accent)',
+          border: '1.5px solid var(--af-surface)',
+        }}
+      />
       <div className="flex items-center justify-between px-3.5 py-2 border-b border-amber-500/40">
         <div className="flex items-center gap-1.5 flex-1 min-w-0">
           <StickyNote className="w-3.5 h-3.5 text-amber-900 shrink-0" />

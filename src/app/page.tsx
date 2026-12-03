@@ -1,5 +1,5 @@
-import { WorkflowCanvas } from '@/components/WorkflowCanvas';
+import { AppShell } from '@/components/AppShell';
 
 export default function HomePage() {
-  return <WorkflowCanvas />;
+  return <AppShell />;
 }

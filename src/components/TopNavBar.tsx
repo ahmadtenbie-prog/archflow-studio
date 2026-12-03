@@ -7,6 +7,7 @@ import {
   Coins,
   CopyPlus,
   FolderPlus,
+  Home,
   Layers,
   LayoutTemplate,
   Loader2,
@@ -32,6 +33,7 @@ export function TopNavBar({
   onOpenGroupModal,
   onOpenTemplates,
 }: TopNavBarProps) {
+  const setView = useWorkflowStore((s) => s.setView);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
   const setProjectTitle = useWorkflowStore((s) => s.setProjectTitle);
   const saveStatus = useWorkflowStore((s) => s.saveStatus);
@@ -74,8 +76,17 @@ export function TopNavBar({
 
   return (
     <header className="h-14 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors">
-      {/* Left: Brand + Spaces Switcher + Editable Project Title + Auto-Saved */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      {/* Left: Home + Brand + Spaces Switcher + Editable Project Title + Auto-Saved */}
+      <div className="flex items-center gap-2 min-w-0">
+        <button
+          type="button"
+          onClick={() => setView('home')}
+          title="Back to Home Dashboard"
+          aria-label="Back to Home Dashboard"
+          className="p-2 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-accent)] transition-colors cursor-pointer shrink-0"
+        >
+          <Home className="w-4 h-4" />
+        </button>
         <div ref={spacesRef} className="relative shrink-0">
           <button
             type="button"

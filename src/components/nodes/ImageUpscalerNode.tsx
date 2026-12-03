@@ -33,7 +33,7 @@ export function ImageUpscalerNode({
       title={data.label || 'Image Upscaler'}
       icon={<Sparkles className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="w-[310px]"
+      widthClass="min-w-[310px]"
       accentDotColor={PORT_COLORS.image}
     >
       {/* Provider Selector */}

@@ -71,7 +71,7 @@ export function MediaUploadNode({
       title={data.label || 'Media Upload'}
       icon={<ImagePlus className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="w-[290px]"
+      widthClass="min-w-[290px]"
       accentDotColor={PORT_COLORS.image}
     >
       <input

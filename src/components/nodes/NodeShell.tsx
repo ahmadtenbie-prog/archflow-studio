@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { NodeResizer } from '@xyflow/react';
 import { Loader2, Play, Trash2 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import type { NodeStatus } from '@/types/workflow';
@@ -20,7 +21,7 @@ export function NodeShell({
   title,
   icon,
   selected,
-  widthClass = 'w-[310px]',
+  widthClass = 'min-w-[300px]',
   accentDotColor = '#F97316',
   children,
 }: NodeShellProps) {
@@ -29,12 +30,25 @@ export function NodeShell({
 
   return (
     <div
-      className={`relative ${widthClass} rounded-xl bg-[var(--af-surface)] border transition-all duration-150 shadow-xl ${
+      className={`relative w-full h-full ${widthClass} rounded-xl bg-[var(--af-surface)] border transition-all duration-150 shadow-xl flex flex-col ${
         selected
           ? 'border-[var(--af-accent)] ring-2 ring-[var(--af-accent)]/30'
           : 'border-[var(--af-border)] hover:border-[var(--af-border-strong)]'
       }`}
     >
+      <NodeResizer
+        isVisible={Boolean(selected) && !isStructureLocked}
+        minWidth={260}
+        minHeight={160}
+        lineStyle={{ borderColor: 'var(--af-accent)' }}
+        handleStyle={{
+          width: 9,
+          height: 9,
+          borderRadius: 3,
+          backgroundColor: 'var(--af-accent)',
+          border: '1.5px solid var(--af-surface)',
+        }}
+      />
       {/* Header */}
       <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] rounded-t-xl">
         <div className="flex items-center gap-2 min-w-0">

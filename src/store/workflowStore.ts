@@ -34,6 +34,7 @@ interface ToastState {
 }
 
 interface WorkflowState {
+  view: 'home' | 'canvas';
   projectTitle: string;
   saveStatus: 'saved' | 'saving';
   theme: 'dark' | 'light';
@@ -55,6 +56,7 @@ interface WorkflowState {
     openrouter: boolean;
   };
 
+  setView: (view: 'home' | 'canvas') => void;
   fetchConfiguredProviders: () => Promise<void>;
   setProjectTitle: (title: string) => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -200,6 +202,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
   };
 
   return {
+    view: 'home',
     projectTitle: 'Desert Villa — Concept Workflow',
     saveStatus: 'saved',
     theme: 'dark',
@@ -228,6 +231,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       runninghub: false,
       openrouter: false,
     },
+
+    setView: (view) => set({ view }),
 
     loadTemplate: (template) => {
       if (get().isStructureLocked) {
@@ -793,19 +798,23 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       const cleanTitle = title.trim() || 'Workflow Group';
       const id = `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
 
+      const groupWidth = Math.max(360, maxX - minX + padX * 2);
+      const groupHeight = Math.max(260, maxY - minY + padTop + padBottom);
+
       const groupNode: AppNode = {
         id,
         type: 'groupNode',
         position: { x: minX - padX, y: minY - padTop },
         zIndex: -1,
         selected: true,
+        style: { width: groupWidth, height: groupHeight },
         data: {
           label: cleanTitle,
           title: cleanTitle,
           tint,
           memberIds: members.map((m) => m.id),
-          width: Math.max(360, maxX - minX + padX * 2),
-          height: Math.max(260, maxY - minY + padTop + padBottom),
+          width: groupWidth,
+          height: groupHeight,
         },
       };
 
@@ -908,6 +917,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         id: newGroupId,
         zIndex: -1,
         selected: true,
+        style: { width: groupNode.data.width, height: groupNode.data.height },
         position: {
           x: groupNode.position.x + offsetX,
           y: groupNode.position.y + offsetY,
