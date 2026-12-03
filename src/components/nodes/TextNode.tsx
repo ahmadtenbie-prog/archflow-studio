@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { FileText, Sparkles } from 'lucide-react';
+import { FileText, Loader2, Sparkles, Wand2 } from 'lucide-react';
 import type { TextFlowNode } from '@/types/workflow';
 import { ARCHITECTURAL_PRESETS } from '@/lib/presets';
 import { PORT_COLORS } from '@/lib/constants';
@@ -12,9 +12,58 @@ import { TypedHandle } from './TypedHandle';
 
 export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
+  const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+  const showToast = useWorkflowStore((s) => s.showToast);
+  const [isEnhancing, setIsEnhancing] = useState(false);
 
   const handleSelectPreset = (presetId: string, prompt: string) => {
     updateNodeData(id, { text: prompt, activePresetId: presetId });
+  };
+
+  const handleInlineEnhance = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const raw = data.text?.trim();
+    if (!raw) {
+      showToast('Enter or select a prompt first before enhancing', 'info');
+      return;
+    }
+    if (isEnhancing) return;
+
+    setIsEnhancing(true);
+    try {
+      const res = await fetch('/api/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: raw,
+          provider: configuredProviders.openrouter ? 'openrouter' : 'mock',
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        enhancedText?: string;
+        fallbackReason?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.enhancedText) {
+        throw new Error(json.error || 'Prompt enhancement failed');
+      }
+      updateNodeData(id, {
+        text: json.enhancedText,
+        activePresetId: undefined,
+      });
+      showToast(
+        json.fallbackReason || 'Prompt enhanced with architectural details',
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Prompt enhancement failed',
+        'error'
+      );
+    } finally {
+      setIsEnhancing(false);
+    }
   };
 
   return (
@@ -28,10 +77,32 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
     >
       {/* Preset Prompts Quick-Selector */}
       <div className="space-y-1.5">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-muted)]">
-          <Sparkles className="w-3 h-3 text-[var(--af-accent)]" />
-          <span>Preset Prompts</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-muted)]">
+            <Sparkles className="w-3 h-3 text-[var(--af-accent)]" />
+            <span>Preset Prompts</span>
+          </div>
+
+          <button
+            type="button"
+            disabled={isEnhancing}
+            onClick={handleInlineEnhance}
+            title={
+              configuredProviders.openrouter
+                ? 'Enhance prompt via OpenRouter'
+                : 'Enhance prompt (Mock Fallback)'
+            }
+            className="nodrag flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-semibold text-[var(--af-text)] transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {isEnhancing ? (
+              <Loader2 className="w-3 h-3 animate-spin text-[var(--af-accent)]" />
+            ) : (
+              <Wand2 className="w-3 h-3 text-blue-400" />
+            )}
+            <span>{isEnhancing ? 'Expanding...' : 'AI Expand'}</span>
+          </button>
         </div>
+
         <div className="flex flex-wrap gap-1.5 nodrag">
           {ARCHITECTURAL_PRESETS.map((preset) => {
             const isActive = data.activePresetId === preset.id;
