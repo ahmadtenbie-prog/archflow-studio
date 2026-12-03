@@ -554,34 +554,66 @@ function CanvasInner() {
           );
         })()}
 
-        {/* Port Type Legend & Fit View Quick Pill */}
-        <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] backdrop-blur-md text-[11px] text-[var(--af-text-muted)] shadow-xl">
+        {/* Bottom Floating Control Bar: Port Legend, Quick-Add Pills & Fit View */}
+        <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] backdrop-blur-md text-[11px] text-[var(--af-text-muted)] shadow-xl">
           <span className="flex items-center gap-1.5">
             <span
-              className="w-2.5 h-2.5 rounded-full"
+              className="w-2 h-2 rounded-full"
               style={{ backgroundColor: PORT_COLORS.text }}
             />
             Text
           </span>
           <span className="flex items-center gap-1.5">
             <span
-              className="w-2.5 h-2.5 rounded-full"
+              className="w-2 h-2 rounded-full"
               style={{ backgroundColor: PORT_COLORS.image }}
             />
             Image
           </span>
           <span className="flex items-center gap-1.5">
             <span
-              className="w-2.5 h-2.5 rounded-full"
+              className="w-2 h-2 rounded-full"
               style={{ backgroundColor: PORT_COLORS.video }}
             />
             Video
           </span>
+          {!isStructureLocked && (
+            <>
+              <span className="h-3 w-px bg-[var(--af-border)]" />
+              <div className="hidden lg:flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => addNode('textNode', getViewportCenterFlow())}
+                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+                >
+                  + Text
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    addNode('imageGeneratorNode', getViewportCenterFlow())
+                  }
+                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+                >
+                  + Generate
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    addNode('imageUpscalerNode', getViewportCenterFlow())
+                  }
+                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+                >
+                  + Upscale
+                </button>
+              </div>
+            </>
+          )}
           <span className="h-3 w-px bg-[var(--af-border)]" />
           <button
             type="button"
             onClick={() => fitView({ padding: 0.16, duration: 300 })}
-            className="flex items-center gap-1 text-[var(--af-text)] hover:text-[var(--af-accent)] transition-colors cursor-pointer"
+            className="flex items-center gap-1 text-[var(--af-text)] hover:text-[var(--af-accent)] transition-colors cursor-pointer font-medium"
           >
             <Maximize className="w-3 h-3" />
             <span>Fit View</span>
