@@ -17,6 +17,16 @@ import type {
 import { HANDLE_TYPE_REGISTRY, NODE_CATALOG, PORT_COLORS } from '@/lib/constants';
 import { INITIAL_EDGES, INITIAL_NODES } from '@/lib/starterTemplate';
 
+import type { SpaceTemplate } from '@/lib/templates';
+
+export interface SpaceRecord {
+  id: string;
+  title: string;
+  nodes: AppNode[];
+  edges: Edge[];
+  updatedAt: number;
+}
+
 interface ToastState {
   id: number;
   text: string;
@@ -30,6 +40,8 @@ interface WorkflowState {
   credits: number;
   maxCredits: number;
   isStructureLocked: boolean;
+  activeSpaceId: string;
+  spaces: SpaceRecord[];
   nodes: AppNode[];
   edges: Edge[];
   past: { nodes: AppNode[]; edges: Edge[] }[];
@@ -51,6 +63,10 @@ interface WorkflowState {
   setLightboxImage: (payload: { url: string; title: string } | null) => void;
   showToast: (text: string, type?: 'info' | 'error' | 'success') => void;
   clearToast: () => void;
+
+  loadTemplate: (template: SpaceTemplate) => void;
+  createNewSpace: (title?: string) => void;
+  switchSpace: (spaceId: string) => void;
 
   pushHistory: () => void;
   undo: () => void;
@@ -152,6 +168,16 @@ function createDefaultNodeData(type: CustomNodeType): AppNode['data'] {
         label: 'Sticky Note',
         content: 'Add architectural notes or iteration reminders here...',
       };
+    case 'listNode':
+      return {
+        label: 'List Node',
+        activeIndex: 0,
+        items: [
+          'Modern concrete and warm cedar timber villa at golden hour',
+          'Minimalist white limestone pavilion with bronze mullions',
+          'Sunlit double-height travertine interior with oak joinery',
+        ],
+      };
     case 'groupNode':
       return {
         label: 'Workflow Group',
@@ -180,6 +206,16 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     credits: 50,
     maxCredits: 50,
     isStructureLocked: false,
+    activeSpaceId: 'space-default',
+    spaces: [
+      {
+        id: 'space-default',
+        title: 'Desert Villa — Concept Workflow',
+        nodes: INITIAL_NODES,
+        edges: INITIAL_EDGES,
+        updatedAt: 0,
+      },
+    ],
     nodes: INITIAL_NODES,
     edges: INITIAL_EDGES,
     past: [],
@@ -191,6 +227,85 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       fal: false,
       runninghub: false,
       openrouter: false,
+    },
+
+    loadTemplate: (template) => {
+      if (get().isStructureLocked) {
+        get().showToast('Structure is locked — unlock to load template', 'error');
+        return;
+      }
+      get().pushHistory();
+      const clonedNodes = template.nodes.map(
+        (n) => ({ ...n, position: { ...n.position }, data: { ...n.data } } as AppNode)
+      );
+      const clonedEdges = template.edges.map((e) => ({ ...e }));
+      set({
+        projectTitle: template.title,
+        nodes: clonedNodes,
+        edges: clonedEdges,
+      });
+      triggerAutoSave();
+      get().showToast(`Loaded template "${template.title}"`, 'success');
+    },
+
+    createNewSpace: (title) => {
+      const { activeSpaceId, projectTitle, nodes, edges, spaces } = get();
+      const syncedSpaces = spaces.map((s) =>
+        s.id === activeSpaceId
+          ? { ...s, title: projectTitle, nodes, edges, updatedAt: Date.now() }
+          : s
+      );
+      const newId = `space-${Date.now().toString(36)}`;
+      const newTitle = title?.trim() || `Untitled Space ${syncedSpaces.length + 1}`;
+      const newSpace: SpaceRecord = {
+        id: newId,
+        title: newTitle,
+        nodes: [
+          {
+            id: `text-${Date.now().toString(36)}`,
+            type: 'textNode',
+            position: { x: 180, y: 200 },
+            data: {
+              label: 'Text Prompt',
+              text: '',
+            },
+          },
+        ],
+        edges: [],
+        updatedAt: Date.now(),
+      };
+      set({
+        spaces: [...syncedSpaces, newSpace],
+        activeSpaceId: newId,
+        projectTitle: newTitle,
+        nodes: newSpace.nodes,
+        edges: [],
+        past: [],
+        future: [],
+      });
+      get().showToast(`Created new space "${newTitle}"`, 'success');
+    },
+
+    switchSpace: (spaceId) => {
+      const { activeSpaceId, projectTitle, nodes, edges, spaces } = get();
+      if (spaceId === activeSpaceId) return;
+      const syncedSpaces = spaces.map((s) =>
+        s.id === activeSpaceId
+          ? { ...s, title: projectTitle, nodes, edges, updatedAt: Date.now() }
+          : s
+      );
+      const target = syncedSpaces.find((s) => s.id === spaceId);
+      if (!target) return;
+      set({
+        spaces: syncedSpaces,
+        activeSpaceId: target.id,
+        projectTitle: target.title,
+        nodes: target.nodes,
+        edges: target.edges,
+        past: [],
+        future: [],
+      });
+      get().showToast(`Switched to "${target.title}"`, 'info');
     },
 
     fetchConfiguredProviders: async () => {
@@ -894,6 +1009,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
 
       if (sourceNode.type === 'textNode') {
         return sourceNode.data.text?.trim() || null;
+      }
+      if (sourceNode.type === 'listNode') {
+        const idx = sourceNode.data.activeIndex ?? 0;
+        const item = sourceNode.data.items[idx] ?? sourceNode.data.items[0];
+        return item?.trim() || null;
       }
       if (sourceNode.type === 'promptEnhancerNode') {
         return sourceNode.data.enhancedText?.trim() || null;

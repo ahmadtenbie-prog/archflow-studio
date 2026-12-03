@@ -85,6 +85,12 @@ export interface GroupNodeData extends Record<string, unknown> {
   height: number;
 }
 
+export interface ListNodeData extends Record<string, unknown> {
+  label: string;
+  items: string[];
+  activeIndex: number;
+}
+
 export type TextFlowNode = Node<TextNodeData, 'textNode'>;
 export type PromptEnhancerFlowNode = Node<PromptEnhancerNodeData, 'promptEnhancerNode'>;
 export type MediaUploadFlowNode = Node<MediaUploadNodeData, 'mediaUploadNode'>;
@@ -93,6 +99,7 @@ export type ImageUpscalerFlowNode = Node<ImageUpscalerNodeData, 'imageUpscalerNo
 export type PreviewCompareFlowNode = Node<PreviewCompareNodeData, 'previewCompareNode'>;
 export type StickyNoteFlowNode = Node<StickyNoteNodeData, 'stickyNoteNode'>;
 export type GroupFlowNode = Node<GroupNodeData, 'groupNode'>;
+export type ListFlowNode = Node<ListNodeData, 'listNode'>;
 
 export type AppNode =
   | TextFlowNode
@@ -102,7 +109,8 @@ export type AppNode =
   | ImageUpscalerFlowNode
   | PreviewCompareFlowNode
   | StickyNoteFlowNode
-  | GroupFlowNode;
+  | GroupFlowNode
+  | ListFlowNode;
 
 export type CustomNodeType = AppNode['type'];
 

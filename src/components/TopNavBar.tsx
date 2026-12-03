@@ -1,12 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Coins,
   CopyPlus,
   FolderPlus,
   Layers,
+  LayoutTemplate,
   Loader2,
   Lock,
   Moon,
@@ -22,11 +24,13 @@ import { useWorkflowStore } from '@/store/workflowStore';
 interface TopNavBarProps {
   onOpenSpotlight: () => void;
   onOpenGroupModal: () => void;
+  onOpenTemplates: () => void;
 }
 
 export function TopNavBar({
   onOpenSpotlight,
   onOpenGroupModal,
+  onOpenTemplates,
 }: TopNavBarProps) {
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
   const setProjectTitle = useWorkflowStore((s) => s.setProjectTitle);
@@ -45,6 +49,24 @@ export function TopNavBar({
   const redo = useWorkflowStore((s) => s.redo);
   const nodes = useWorkflowStore((s) => s.nodes);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
+  const spaces = useWorkflowStore((s) => s.spaces);
+  const activeSpaceId = useWorkflowStore((s) => s.activeSpaceId);
+  const createNewSpace = useWorkflowStore((s) => s.createNewSpace);
+  const switchSpace = useWorkflowStore((s) => s.switchSpace);
+
+  const [spacesOpen, setSpacesOpen] = useState(false);
+  const spacesRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!spacesOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!spacesRef.current?.contains(e.target as Node)) {
+        setSpacesOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [spacesOpen]);
 
   const selectedNodeIds = nodes
     .filter((n) => n.selected && n.type !== 'groupNode')
@@ -52,15 +74,70 @@ export function TopNavBar({
 
   return (
     <header className="h-14 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors">
-      {/* Left: Brand + Editable Project Title + Auto-Saved */}
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center shadow-lg shadow-orange-500/20">
-            <Layers className="w-4 h-4 stroke-[2.5]" />
-          </div>
-          <span className="hidden sm:inline text-xs font-bold tracking-widest uppercase text-[var(--af-text-muted)]">
-            ArchFlow
-          </span>
+      {/* Left: Brand + Spaces Switcher + Editable Project Title + Auto-Saved */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div ref={spacesRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setSpacesOpen((v) => !v)}
+            title="Switch or create Space"
+            className="flex items-center gap-2 rounded-lg pr-2 py-1 hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
+          >
+            <div className="w-8 h-8 rounded-lg bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center shadow-lg shadow-orange-500/20">
+              <Layers className="w-4 h-4 stroke-[2.5]" />
+            </div>
+            <span className="hidden sm:inline text-xs font-bold tracking-widest uppercase text-[var(--af-text-muted)]">
+              Spaces
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--af-text-subtle)]" />
+          </button>
+
+          {spacesOpen && (
+            <div className="absolute left-0 top-full mt-2 w-64 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl p-1.5 z-50">
+              <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--af-text-subtle)]">
+                My Spaces ({spaces.length})
+              </div>
+              <div className="max-h-48 overflow-y-auto arch-scroll space-y-0.5">
+                {spaces.map((sp) => {
+                  const isActive = sp.id === activeSpaceId;
+                  return (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() => {
+                        switchSpace(sp.id);
+                        setSpacesOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] font-semibold'
+                          : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)]'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {isActive ? projectTitle : sp.title}
+                      </span>
+                      {isActive && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--af-accent)] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="my-1 border-t border-[var(--af-border)]" />
+              <button
+                type="button"
+                onClick={() => {
+                  createNewSpace();
+                  setSpacesOpen(false);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/10 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Space</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <span className="text-[var(--af-border-strong)]">/</span>
@@ -70,10 +147,10 @@ export function TopNavBar({
           value={projectTitle}
           onChange={(e) => setProjectTitle(e.target.value)}
           aria-label="Project title"
-          className="bg-transparent border border-transparent hover:border-[var(--af-border-strong)] focus:border-[var(--af-accent)] focus:bg-[var(--af-surface-2)] rounded-md px-2 py-1 text-sm font-semibold text-[var(--af-text)] focus:outline-none transition-colors w-44 sm:w-60 truncate"
+          className="bg-transparent border border-transparent hover:border-[var(--af-border-strong)] focus:border-[var(--af-accent)] focus:bg-[var(--af-surface-2)] rounded-md px-2 py-1 text-sm font-semibold text-[var(--af-text)] focus:outline-none transition-colors w-40 sm:w-52 truncate"
         />
 
-        <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[11px] font-medium text-[var(--af-text-muted)] shrink-0">
+        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[11px] font-medium text-[var(--af-text-muted)] shrink-0">
           {saveStatus === 'saving' ? (
             <>
               <Loader2 className="w-3 h-3 text-[var(--af-accent)] animate-spin" />
@@ -88,8 +165,18 @@ export function TopNavBar({
         </div>
       </div>
 
-      {/* Right: Group, Duplicate, Undo/Redo, Theme, Quick Add, Credits, Lock, Run All */}
+      {/* Right: Templates, Group, Duplicate, Undo/Redo, Theme, Quick Add, Credits, Lock, Run All */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenTemplates}
+          title="Spaces Templates & Quick Guide"
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+        >
+          <LayoutTemplate className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+          <span className="hidden lg:inline">Templates</span>
+        </button>
+
         {!isStructureLocked && (
           <button
             type="button"

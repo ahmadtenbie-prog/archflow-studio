@@ -35,10 +35,12 @@ import { ImageUpscalerNode } from './nodes/ImageUpscalerNode';
 import { PreviewCompareNode } from './nodes/PreviewCompareNode';
 import { StickyNoteNode } from './nodes/StickyNoteNode';
 import { GroupNode } from './nodes/GroupNode';
+import { ListNode } from './nodes/ListNode';
 import { TopNavBar } from './TopNavBar';
 import { SpotlightMenu } from './SpotlightMenu';
 import { LightboxModal } from './LightboxModal';
 import { GroupModal } from './GroupModal';
+import { TemplatesModal } from './TemplatesModal';
 import {
   NodeContextMenu,
   type NodeContextMenuState,
@@ -92,6 +94,7 @@ function CanvasInner() {
   const [nodeMenu, setNodeMenu] = useState<NodeContextMenuState | null>(null);
   const [edgeMenu, setEdgeMenu] = useState<EdgeContextMenuState | null>(null);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
@@ -111,6 +114,7 @@ function CanvasInner() {
   const nodeTypes = useMemo(
     () => ({
       textNode: TextNode,
+      listNode: ListNode,
       promptEnhancerNode: PromptEnhancerNode,
       mediaUploadNode: MediaUploadNode,
       imageGeneratorNode: ImageGeneratorNode,
@@ -423,6 +427,7 @@ function CanvasInner() {
       <TopNavBar
         onOpenSpotlight={openSpotlightAtCenter}
         onOpenGroupModal={() => setGroupModalOpen(true)}
+        onOpenTemplates={() => setTemplatesOpen(true)}
       />
 
       <div
@@ -594,6 +599,13 @@ function CanvasInner() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => addNode('listNode', getViewportCenterFlow())}
+                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+                >
+                  + List
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     addNode('imageGeneratorNode', getViewportCenterFlow())
                   }
@@ -667,6 +679,11 @@ function CanvasInner() {
           onClose={() => setGroupModalOpen(false)}
         />
       )}
+      <TemplatesModal
+        isOpen={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        onAfterLoad={() => fitView({ padding: 0.16, duration: 300 })}
+      />
       <LightboxModal />
     </div>
   );

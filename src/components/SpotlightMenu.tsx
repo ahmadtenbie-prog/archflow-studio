@@ -7,6 +7,7 @@ import {
   FileText,
   FolderKanban,
   ImagePlus,
+  List,
   Search,
   Sparkles,
   StickyNote,
@@ -25,6 +26,7 @@ interface SpotlightMenuProps {
 
 const NODE_ICONS: Record<CustomNodeType, React.ReactNode> = {
   textNode: <FileText className="w-4 h-4 text-blue-400" />,
+  listNode: <List className="w-4 h-4 text-blue-400" />,
   promptEnhancerNode: <Wand2 className="w-4 h-4 text-blue-400" />,
   mediaUploadNode: <ImagePlus className="w-4 h-4 text-emerald-400" />,
   imageGeneratorNode: <Cpu className="w-4 h-4 text-emerald-400" />,

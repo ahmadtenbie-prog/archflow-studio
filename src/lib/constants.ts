@@ -53,6 +53,7 @@ export const PORT_LABELS: Record<PortType, string> = {
  */
 export const HANDLE_TYPE_REGISTRY: Record<string, PortType> = {
   'textNode:text-out': 'text',
+  'listNode:text-out': 'text',
 
   'promptEnhancerNode:text-in': 'text',
   'promptEnhancerNode:text-out': 'text',
@@ -88,6 +89,14 @@ export const NODE_CATALOG: NodeCatalogItem[] = [
     category: 'Input',
     inputs: [],
     outputs: [{ id: 'text-out', type: 'text', label: 'Prompt' }],
+  },
+  {
+    type: 'listNode',
+    title: 'List Node',
+    subtitle: 'Multi-variant prompt list for rapid style studies',
+    category: 'Input',
+    inputs: [],
+    outputs: [{ id: 'text-out', type: 'text', label: 'Active Item' }],
   },
   {
     type: 'promptEnhancerNode',
