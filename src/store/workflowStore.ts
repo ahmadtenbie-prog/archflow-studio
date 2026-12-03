@@ -18,6 +18,14 @@ import { HANDLE_TYPE_REGISTRY, NODE_CATALOG, PORT_COLORS } from '@/lib/constants
 import { INITIAL_EDGES, INITIAL_NODES } from '@/lib/starterTemplate';
 
 import type { SpaceTemplate } from '@/lib/templates';
+import {
+  INITIAL_ACTIVITY_LOG,
+  INITIAL_SHARED_ITEMS,
+  INITIAL_STUDENTS,
+  type ActivityLogEntry,
+  type SharedBoardItem,
+  type StudentAccount,
+} from '@/lib/demoStudents';
 
 export interface SpaceRecord {
   id: string;
@@ -35,7 +43,12 @@ interface ToastState {
 
 interface WorkflowState {
   view: 'home' | 'canvas';
+  role: 'student' | 'instructor';
   studentName: string;
+  currentStudentId: string | null;
+  students: StudentAccount[];
+  activityLog: ActivityLogEntry[];
+  sharedItems: SharedBoardItem[];
   projectTitle: string;
   saveStatus: 'saved' | 'saving';
   theme: 'dark' | 'light';
@@ -58,7 +71,26 @@ interface WorkflowState {
   };
 
   setView: (view: 'home' | 'canvas') => void;
+  setRole: (role: 'student' | 'instructor') => void;
   setStudentName: (name: string) => void;
+  loginStudent: (payload: {
+    email: string;
+    phone: string;
+    accessCode: string;
+    name?: string;
+  }) => { ok: boolean; error?: string };
+  grantStudentCredits: (studentId: string, amount: number) => void;
+  toggleStudentStatus: (studentId: string) => void;
+  publishToHomeBoard: (payload: {
+    kind: 'flow' | 'prompt';
+    title: string;
+    category: string;
+    description: string;
+    promptText?: string;
+  }) => void;
+  removeSharedItem: (itemId: string) => void;
+  useSharedItem: (item: SharedBoardItem) => void;
+  hydrateSharedItems: () => void;
   fetchConfiguredProviders: () => Promise<void>;
   setProjectTitle: (title: string) => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -205,12 +237,17 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
 
   return {
     view: 'home',
-    studentName: 'أحمد',
+    role: 'instructor',
+    studentName: INITIAL_STUDENTS[0].name,
+    currentStudentId: INITIAL_STUDENTS[0].id,
+    students: INITIAL_STUDENTS,
+    activityLog: INITIAL_ACTIVITY_LOG,
+    sharedItems: INITIAL_SHARED_ITEMS,
     projectTitle: 'Desert Villa — Concept Workflow',
     saveStatus: 'saved',
     theme: 'dark',
-    credits: 50,
-    maxCredits: 50,
+    credits: INITIAL_STUDENTS[0].credits,
+    maxCredits: INITIAL_STUDENTS[0].maxCredits,
     isStructureLocked: false,
     activeSpaceId: 'space-default',
     spaces: [
@@ -236,7 +273,210 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     },
 
     setView: (view) => set({ view }),
+    setRole: (role) => set({ role }),
     setStudentName: (studentName) => set({ studentName }),
+
+    hydrateSharedItems: () => {
+      if (typeof window === 'undefined') return;
+      try {
+        const raw = window.localStorage.getItem('archflow-shared-v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as SharedBoardItem[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            set({ sharedItems: parsed });
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    },
+
+    loginStudent: ({ email, phone, accessCode, name }) => {
+      const code = accessCode.trim().toUpperCase();
+      const cleanEmail = email.trim();
+      const cleanPhone = phone.trim();
+
+      if (!cleanEmail || !cleanPhone || !code) {
+        return {
+          ok: false,
+          error: 'يرجى إدخال الإيميل ورقم الهاتف وكود الدخول',
+        };
+      }
+
+      const students = get().students;
+      const match = students.find((s) => s.accessCode.toUpperCase() === code);
+      if (!match) {
+        return {
+          ok: false,
+          error: 'كود الطالب غير صحيح (الأكواد التجريبية: ARCH-101 إلى ARCH-105)',
+        };
+      }
+
+      if (match.status === 'paused') {
+        return {
+          ok: false,
+          error: 'هذا الحساب موقوف مؤقتاً من لوحة تحكم المدرب',
+        };
+      }
+
+      const updatedStudent: StudentAccount = {
+        ...match,
+        name: name?.trim() || match.name,
+        email: cleanEmail,
+        phone: cleanPhone,
+        lastActive: 'متصل الآن',
+      };
+
+      set({
+        students: students.map((s) => (s.id === match.id ? updatedStudent : s)),
+        currentStudentId: updatedStudent.id,
+        studentName: updatedStudent.name,
+        credits: updatedStudent.credits,
+        maxCredits: updatedStudent.maxCredits,
+        role: 'student',
+      });
+      get().showToast(`تم تسجيل الدخول بنجاح: ${updatedStudent.name}`, 'success');
+      return { ok: true };
+    },
+
+    grantStudentCredits: (studentId, amount) => {
+      set((state) => {
+        const nextStudents = state.students.map((s) =>
+          s.id === studentId
+            ? {
+                ...s,
+                credits: s.credits + amount,
+                maxCredits: Math.max(s.maxCredits, s.credits + amount),
+              }
+            : s
+        );
+        const activeMatch = nextStudents.find(
+          (s) => s.id === state.currentStudentId
+        );
+        return {
+          students: nextStudents,
+          credits: activeMatch ? activeMatch.credits : state.credits,
+          maxCredits: activeMatch ? activeMatch.maxCredits : state.maxCredits,
+        };
+      });
+      get().showToast(`تمت إضافة ${amount} رصيد للطالب`, 'success');
+    },
+
+    toggleStudentStatus: (studentId) => {
+      set((state) => ({
+        students: state.students.map((s) =>
+          s.id === studentId
+            ? { ...s, status: s.status === 'active' ? 'paused' : 'active' }
+            : s
+        ),
+      }));
+    },
+
+    publishToHomeBoard: ({ kind, title, category, description, promptText }) => {
+      const { nodes, edges, studentName, role, sharedItems } = get();
+      const newItem: SharedBoardItem = {
+        id: `shared-${Date.now().toString(36)}`,
+        kind,
+        title: title.trim() || (kind === 'flow' ? 'مسار عمل جديد' : 'برومبت معماري'),
+        category: category.trim() || 'Architecture',
+        description:
+          description.trim() ||
+          (kind === 'flow'
+            ? `مسار عمل متكامل (${nodes.length} عقدة)`
+            : 'برومبت جاهز للاستخدام على اللوحة'),
+        authorName: role === 'instructor' ? 'المدرب' : studentName,
+        createdAt: 'الآن',
+        promptText: kind === 'prompt' ? promptText?.trim() : undefined,
+        nodes:
+          kind === 'flow'
+            ? nodes.map(
+                (n) =>
+                  ({
+                    ...n,
+                    selected: false,
+                    position: { ...n.position },
+                    data: { ...n.data },
+                  } as AppNode)
+              )
+            : undefined,
+        edges: kind === 'flow' ? edges.map((e) => ({ ...e })) : undefined,
+      };
+
+      const nextShared = [newItem, ...sharedItems];
+      set({ sharedItems: nextShared });
+
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            'archflow-shared-v1',
+            JSON.stringify(nextShared)
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      get().showToast(
+        `تمت مشاركة "${newItem.title}" على اللوحة الرئيسية للطلاب`,
+        'success'
+      );
+    },
+
+    removeSharedItem: (itemId) => {
+      const nextShared = get().sharedItems.filter((item) => item.id !== itemId);
+      set({ sharedItems: nextShared });
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            'archflow-shared-v1',
+            JSON.stringify(nextShared)
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+
+    useSharedItem: (item) => {
+      if (item.kind === 'flow' && item.nodes && item.edges) {
+        get().pushHistory();
+        const clonedNodes = item.nodes.map(
+          (n) =>
+            ({
+              ...n,
+              position: { ...n.position },
+              data: { ...n.data },
+            } as AppNode)
+        );
+        const clonedEdges = item.edges.map((e) => ({ ...e }));
+        set({
+          projectTitle: item.title,
+          nodes: clonedNodes,
+          edges: clonedEdges,
+          view: 'canvas',
+        });
+        get().showToast(`تم تحميل المسار "${item.title}"`, 'success');
+        return;
+      }
+
+      if (item.kind === 'prompt' && item.promptText) {
+        const nodes = get().nodes;
+        const firstTextNode = nodes.find((n) => n.type === 'textNode');
+        if (firstTextNode) {
+          get().updateNodeData(firstTextNode.id, {
+            text: item.promptText,
+            activePresetId: undefined,
+          });
+        } else {
+          const newId = get().addNode('textNode', { x: 180, y: 200 });
+          if (newId) {
+            get().updateNodeData(newId, { text: item.promptText });
+          }
+        }
+        set({ view: 'canvas' });
+        get().showToast(`تم إدراج البرومبت "${item.title}" في اللوحة`, 'success');
+      }
+    },
 
     loadTemplate: (template) => {
       if (get().isStructureLocked) {
@@ -1102,13 +1342,45 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         }
       }
 
-      // Deduct credits & mark running
-      set((state) => ({
-        credits: state.credits - creditCost,
-        edges: state.edges.map((e) =>
-          e.target === nodeId || e.source === nodeId ? { ...e, animated: true } : e
-        ),
-      }));
+      // Deduct credits, sync active student record, log activity, & mark running
+      set((state) => {
+        const nextCredits = state.credits - creditCost;
+        const actionLabel =
+          node.type === 'imageGeneratorNode'
+            ? `Image Generator (${node.data.model})`
+            : node.type === 'imageUpscalerNode'
+            ? `Image Upscaler (${node.data.scale})`
+            : 'Prompt Enhancer';
+
+        const newLog: ActivityLogEntry = {
+          id: `act-${Date.now().toString(36)}`,
+          studentName: state.studentName,
+          action: actionLabel,
+          creditsUsed: creditCost,
+          timestamp: 'الآن',
+        };
+
+        return {
+          credits: nextCredits,
+          students: state.students.map((s) =>
+            s.id === state.currentStudentId
+              ? {
+                  ...s,
+                  credits: nextCredits,
+                  runsCount: s.runsCount + 1,
+                  lastActive: 'الآن',
+                  currentProject: state.projectTitle,
+                }
+              : s
+          ),
+          activityLog: [newLog, ...state.activityLog].slice(0, 20),
+          edges: state.edges.map((e) =>
+            e.target === nodeId || e.source === nodeId
+              ? { ...e, animated: true }
+              : e
+          ),
+        };
+      });
 
       get().updateNodeData(nodeId, {
         status: 'running',

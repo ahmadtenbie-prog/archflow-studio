@@ -4,22 +4,30 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Coins,
+  FileText,
   FolderKanban,
   Home,
   Image as ImageIcon,
   Layers,
   LayoutTemplate,
+  LogIn,
   Moon,
   Plus,
   Search,
+  Share2,
+  ShieldCheck,
   Sparkles,
   Sun,
+  Workflow,
 } from 'lucide-react';
 import { SPACE_TEMPLATES } from '@/lib/templates';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { LightboxModal } from './LightboxModal';
+import { InstructorPanel } from './InstructorPanel';
+import { StudentAuthModal } from './StudentAuthModal';
+import { ShareModal } from './ShareModal';
 
-type DashboardTab = 'home' | 'projects' | 'templates' | 'assets';
+type DashboardTab = 'home' | 'projects' | 'templates' | 'assets' | 'instructor';
 
 const SHOWCASE_ASSETS = [
   {
@@ -45,6 +53,8 @@ const SHOWCASE_ASSETS = [
 export function HomeDashboard() {
   const [tab, setTab] = useState<DashboardTab>('home');
   const [search, setSearch] = useState('');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
@@ -61,6 +71,8 @@ export function HomeDashboard() {
   const switchSpace = useWorkflowStore((s) => s.switchSpace);
   const loadTemplate = useWorkflowStore((s) => s.loadTemplate);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const sharedItems = useWorkflowStore((s) => s.sharedItems);
+  const applySharedItem = useWorkflowStore((s) => s.useSharedItem);
 
   const q = search.trim().toLowerCase();
 
@@ -116,6 +128,7 @@ export function HomeDashboard() {
     { id: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-4 h-4" /> },
     { id: 'assets', label: 'Assets', icon: <ImageIcon className="w-4 h-4" /> },
+    { id: 'instructor', label: 'لوحة المدرب', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
 
   return (
@@ -139,7 +152,7 @@ export function HomeDashboard() {
                 className="w-full bg-transparent text-xs font-bold tracking-wide text-[var(--af-text)] focus:outline-none focus:underline truncate"
               />
               <div className="text-[11px] text-[var(--af-text-muted)] truncate">
-                ArchFlow • Student Plan
+                ArchFlow • 5-Student Trial
               </div>
             </div>
           </div>
@@ -171,6 +184,15 @@ export function HomeDashboard() {
 
         {/* Bottom Sidebar Card */}
         <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setAuthOpen(true)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-[var(--af-accent)]/40 bg-[var(--af-accent)]/10 hover:bg-[var(--af-accent)]/20 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>دخول طالب (الكود)</span>
+          </button>
+
           <div className="rounded-2xl bg-[var(--af-surface-2)] border border-[var(--af-border)] p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="text-[var(--af-text)]">Active Canvas</span>
@@ -211,7 +233,7 @@ export function HomeDashboard() {
         {/* Top Bar */}
         <header className="h-16 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-6 flex items-center justify-between gap-4">
           <h1 className="text-base font-bold text-[var(--af-text)] capitalize">
-            {tab}
+            {tab === 'instructor' ? 'لوحة متابعة الطلاب' : tab}
           </h1>
 
           <div className="flex-1 max-w-md hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] focus-within:border-[var(--af-accent)] transition-colors">
@@ -226,6 +248,27 @@ export function HomeDashboard() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('instructor')}
+              className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                tab === 'instructor'
+                  ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
+                  : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text)] hover:border-[var(--af-border-strong)]'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+              <span>لوحة المدرب</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="flex md:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+            </button>
+
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold tabular-nums">
               <Coins className="w-3.5 h-3.5 text-[var(--af-accent)]" />
               <span>
@@ -254,6 +297,9 @@ export function HomeDashboard() {
 
         {/* Scrollable Body */}
         <main className="flex-1 overflow-y-auto arch-scroll p-6 space-y-8">
+          {tab === 'instructor' && (
+            <InstructorPanel onOpenShare={() => setShareOpen(true)} />
+          )}
           {/* Hero Banner */}
           {tab === 'home' && (
             <section className="relative rounded-2xl overflow-hidden border border-[var(--af-border)] bg-gradient-to-r from-zinc-900 via-[#1c130d] to-[#2a1508] text-white p-6 sm:p-8 shadow-2xl">
@@ -446,9 +492,79 @@ export function HomeDashboard() {
               </div>
             </section>
           )}
+          {/* Shared by Instructor (Flows & Prompts for Students) */}
+          {tab === 'home' && sharedItems.length > 0 && (
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-[var(--af-accent)]" />
+                  <h3 className="text-sm font-bold text-[var(--af-text)]">
+                    مسارات وبرومبتات مشتركة للطلاب ({sharedItems.length})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  className="text-xs font-semibold text-[var(--af-accent)] hover:underline cursor-pointer"
+                >
+                  + مشاركة جديدة
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {sharedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    dir="rtl"
+                    onClick={() => applySharedItem(item)}
+                    className="rounded-2xl border border-[var(--af-border)] hover:border-[var(--af-accent)] bg-[var(--af-surface)] p-4 space-y-2.5 transition-all cursor-pointer shadow-md flex flex-col justify-between"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--af-accent)]/15 text-[var(--af-accent)] text-[10px] font-bold">
+                          {item.kind === 'flow' ? (
+                            <Workflow className="w-3 h-3" />
+                          ) : (
+                            <FileText className="w-3 h-3" />
+                          )}
+                          <span>
+                            {item.kind === 'flow' ? 'مسار عمل' : 'برومبت'} •{' '}
+                            {item.category}
+                          </span>
+                        </span>
+                        <span className="text-[10px] text-[var(--af-text-subtle)]">
+                          {item.authorName} • {item.createdAt}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-bold text-[var(--af-text)]">
+                        {item.title}
+                      </h4>
+                      <p className="text-[11px] text-[var(--af-text-muted)] line-clamp-2">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <div className="pt-1 flex items-center justify-end text-[11px] font-bold text-[var(--af-accent)]">
+                      <span>
+                        {item.kind === 'flow'
+                          ? 'فتح المسار على اللوحة ←'
+                          : 'استخدام البرومبت ←'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
       </div>
 
+      {authOpen && (
+        <StudentAuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      )}
+      {shareOpen && (
+        <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
+      )}
       <LightboxModal />
     </div>
   );

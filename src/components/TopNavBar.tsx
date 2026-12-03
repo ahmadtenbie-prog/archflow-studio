@@ -16,6 +16,7 @@ import {
   Play,
   Plus,
   Redo2,
+  Share2,
   Sun,
   Undo2,
   Unlock,
@@ -26,12 +27,14 @@ interface TopNavBarProps {
   onOpenSpotlight: () => void;
   onOpenGroupModal: () => void;
   onOpenTemplates: () => void;
+  onOpenShare: () => void;
 }
 
 export function TopNavBar({
   onOpenSpotlight,
   onOpenGroupModal,
   onOpenTemplates,
+  onOpenShare,
 }: TopNavBarProps) {
   const setView = useWorkflowStore((s) => s.setView);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
@@ -186,6 +189,16 @@ export function TopNavBar({
         >
           <LayoutTemplate className="w-3.5 h-3.5 text-[var(--af-accent)]" />
           <span className="hidden lg:inline">Templates</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenShare}
+          title="Share Flow or Prompt to Home Board for Students"
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+        >
+          <Share2 className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+          <span className="hidden xl:inline">Share to Board</span>
         </button>
 
         {!isStructureLocked && (

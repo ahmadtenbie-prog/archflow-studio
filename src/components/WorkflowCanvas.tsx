@@ -48,6 +48,7 @@ import { SpotlightMenu } from './SpotlightMenu';
 import { LightboxModal } from './LightboxModal';
 import { GroupModal } from './GroupModal';
 import { TemplatesModal } from './TemplatesModal';
+import { ShareModal } from './ShareModal';
 import {
   NodeContextMenu,
   type NodeContextMenuState,
@@ -102,6 +103,7 @@ function CanvasInner() {
   const [edgeMenu, setEdgeMenu] = useState<EdgeContextMenuState | null>(null);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>(
     'select'
   );
@@ -438,6 +440,7 @@ function CanvasInner() {
         onOpenSpotlight={openSpotlightAtCenter}
         onOpenGroupModal={() => setGroupModalOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenShare={() => setShareOpen(true)}
       />
 
       <div
@@ -727,6 +730,9 @@ function CanvasInner() {
         onClose={() => setTemplatesOpen(false)}
         onAfterLoad={() => fitView({ padding: 0.16, duration: 300 })}
       />
+      {shareOpen && (
+        <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
+      )}
       <LightboxModal />
     </div>
   );
