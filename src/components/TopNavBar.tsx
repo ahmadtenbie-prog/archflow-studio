@@ -19,10 +19,12 @@ import {
   Redo2,
   Share2,
   Sun,
+  Ticket,
   Undo2,
   Unlock,
 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { useAuthStore } from '@/store/authStore';
 
 interface TopNavBarProps {
   onOpenSpotlight: () => void;
@@ -30,6 +32,7 @@ interface TopNavBarProps {
   onOpenTemplates: () => void;
   onOpenShare: () => void;
   onOpenApiSettings: () => void;
+  onOpenRedeem: () => void;
 }
 
 export function TopNavBar({
@@ -38,6 +41,7 @@ export function TopNavBar({
   onOpenTemplates,
   onOpenShare,
   onOpenApiSettings,
+  onOpenRedeem,
 }: TopNavBarProps) {
   const setView = useWorkflowStore((s) => s.setView);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
@@ -63,6 +67,9 @@ export function TopNavBar({
   const switchSpace = useWorkflowStore((s) => s.switchSpace);
   const apiSettings = useWorkflowStore((s) => s.apiSettings);
   const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+  const authUser = useAuthStore((s) => s.user);
+  const availableCredits = useAuthStore((s) => s.availableCredits);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
 
   const isApiLive =
     Boolean(apiSettings.runninghubKey.trim()) ||
@@ -300,33 +307,46 @@ export function TopNavBar({
           </kbd>
         </button>
 
-        {/* API Settings Button */}
-        <button
-          type="button"
-          onClick={onOpenApiSettings}
-          title="ربط الـ API (RunningHub / Fal / OpenRouter)"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-            isApiLive
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25'
-              : 'bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
-          }`}
-        >
-          <Plug className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">
-            {isApiLive ? 'API: Live' : 'API: Mock'}
-          </span>
-        </button>
+        {/* API Settings Button (Admin Only) */}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onOpenApiSettings}
+            title="ربط الـ API (RunningHub / Fal / OpenRouter)"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              isApiLive
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/25'
+                : 'bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">
+              {isApiLive ? 'API: Live' : 'API: Mock'}
+            </span>
+          </button>
+        )}
 
-        {/* Student Credits Badge */}
+        {/* Credits Badge */}
         <div
-          title="Student Mock Credits"
+          title={authUser ? 'رصيد محفظتك' : 'الرصيد التجريبي'}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold text-[var(--af-text)] tabular-nums"
         >
           <Coins className="w-3.5 h-3.5 text-[var(--af-accent)]" />
           <span>
-            {credits} / {maxCredits} Credits
+            {authUser ? `${availableCredits} Credits` : `${credits} / ${maxCredits} Credits`}
           </span>
         </div>
+
+        {/* Redeem Code Button */}
+        <button
+          type="button"
+          onClick={onOpenRedeem}
+          title="شحن رصيد بكود"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--af-accent)]/15 hover:bg-[var(--af-accent)]/25 border border-[var(--af-accent)]/40 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
+        >
+          <Ticket className="w-3.5 h-3.5" />
+          <span className="hidden xl:inline">شحن رصيد بكود</span>
+        </button>
 
         {/* Lock Structure Toggle */}
         <button

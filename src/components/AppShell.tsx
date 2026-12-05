@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { useAuthStore } from '@/store/authStore';
 import { HomeDashboard } from './HomeDashboard';
 import { WorkflowCanvas } from './WorkflowCanvas';
 
@@ -14,6 +15,7 @@ export function AppShell() {
   const fetchConfiguredProviders = useWorkflowStore(
     (s) => s.fetchConfiguredProviders
   );
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
 
   useEffect(() => {
     try {
@@ -28,12 +30,14 @@ export function AppShell() {
     hydrateSharedItems();
     hydrateApiSettings();
     fetchConfiguredProviders();
+    initializeAuth();
   }, [
     setTheme,
     hydrateWorkspace,
     hydrateSharedItems,
     hydrateApiSettings,
     fetchConfiguredProviders,
+    initializeAuth,
   ]);
 
   return view === 'home' ? <HomeDashboard /> : <WorkflowCanvas />;

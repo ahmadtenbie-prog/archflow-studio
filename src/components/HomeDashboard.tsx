@@ -19,15 +19,18 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Ticket,
   Workflow,
 } from 'lucide-react';
 import { SPACE_TEMPLATES } from '@/lib/templates';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { useAuthStore } from '@/store/authStore';
 import { LightboxModal } from './LightboxModal';
 import { InstructorPanel } from './InstructorPanel';
 import { StudentAuthModal } from './StudentAuthModal';
 import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
+import { RedeemCodeModal } from './RedeemCodeModal';
 
 type DashboardTab = 'home' | 'projects' | 'templates' | 'assets' | 'instructor';
 
@@ -58,6 +61,11 @@ export function HomeDashboard() {
   const [authOpen, setAuthOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+
+  const authUser = useAuthStore((s) => s.user);
+  const availableCredits = useAuthStore((s) => s.availableCredits);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
 
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
@@ -131,7 +139,15 @@ export function HomeDashboard() {
     { id: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" /> },
     { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-4 h-4" /> },
     { id: 'assets', label: 'Assets', icon: <ImageIcon className="w-4 h-4" /> },
-    { id: 'instructor', label: 'لوحة المدرب', icon: <ShieldCheck className="w-4 h-4" /> },
+    ...(isAdmin
+      ? [
+          {
+            id: 'instructor' as DashboardTab,
+            label: 'لوحة المدرب',
+            icon: <ShieldCheck className="w-4 h-4" />,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -148,14 +164,15 @@ export function HomeDashboard() {
               <input
                 type="text"
                 dir="auto"
-                value={studentName}
+                value={authUser ? authUser.fullName : studentName}
                 onChange={(e) => setStudentName(e.target.value)}
+                readOnly={Boolean(authUser)}
                 aria-label="Student name"
-                title="Click to edit your name"
+                title={authUser ? authUser.email : 'Click to edit your name'}
                 className="w-full bg-transparent text-xs font-bold tracking-wide text-[var(--af-text)] focus:outline-none focus:underline truncate"
               />
               <div className="text-[11px] text-[var(--af-text-muted)] truncate">
-                ArchFlow • 5-Student Trial
+                {authUser ? authUser.email : 'ArchFlow Studio'}
               </div>
             </div>
           </div>
@@ -193,7 +210,7 @@ export function HomeDashboard() {
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-[var(--af-accent)]/40 bg-[var(--af-accent)]/10 hover:bg-[var(--af-accent)]/20 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>دخول طالب (الكود)</span>
+            <span>{authUser ? 'حسابي / خروج' : 'تسجيل الدخول'}</span>
           </button>
 
           <div className="rounded-2xl bg-[var(--af-surface-2)] border border-[var(--af-border)] p-3.5 space-y-2.5">
@@ -251,27 +268,31 @@ export function HomeDashboard() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setApiSettingsOpen(true)}
-              className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-border)] bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer"
-            >
-              <Plug className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-              <span>ربط الـ API</span>
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setApiSettingsOpen(true)}
+                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-border)] bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer"
+                >
+                  <Plug className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+                  <span>ربط الـ API</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setTab('instructor')}
-              className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                tab === 'instructor'
-                  ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
-                  : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text)] hover:border-[var(--af-border-strong)]'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-              <span>لوحة المدرب</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('instructor')}
+                  className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    tab === 'instructor'
+                      ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
+                      : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text)] hover:border-[var(--af-border-strong)]'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+                  <span>لوحة المدرب</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -284,9 +305,18 @@ export function HomeDashboard() {
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold tabular-nums">
               <Coins className="w-3.5 h-3.5 text-[var(--af-accent)]" />
               <span>
-                {credits} / {maxCredits}
+                {authUser ? `${availableCredits} Credits` : `${credits} / ${maxCredits}`}
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setRedeemOpen(true)}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-accent)]/40 bg-[var(--af-accent)]/10 hover:bg-[var(--af-accent)]/20 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
+            >
+              <Ticket className="w-3.5 h-3.5" />
+              <span>شحن رصيد بكود</span>
+            </button>
 
             <button
               type="button"
@@ -309,7 +339,7 @@ export function HomeDashboard() {
 
         {/* Scrollable Body */}
         <main className="flex-1 overflow-y-auto arch-scroll p-6 space-y-8">
-          {tab === 'instructor' && (
+          {isAdmin && tab === 'instructor' && (
             <InstructorPanel onOpenShare={() => setShareOpen(true)} />
           )}
           {/* Hero Banner */}
@@ -577,10 +607,16 @@ export function HomeDashboard() {
       {shareOpen && (
         <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
       )}
-      {apiSettingsOpen && (
+      {isAdmin && apiSettingsOpen && (
         <ApiSettingsModal
           isOpen={apiSettingsOpen}
           onClose={() => setApiSettingsOpen(false)}
+        />
+      )}
+      {redeemOpen && (
+        <RedeemCodeModal
+          isOpen={redeemOpen}
+          onClose={() => setRedeemOpen(false)}
         />
       )}
       <LightboxModal />

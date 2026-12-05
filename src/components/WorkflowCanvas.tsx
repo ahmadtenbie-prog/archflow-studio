@@ -50,6 +50,8 @@ import { GroupModal } from './GroupModal';
 import { TemplatesModal } from './TemplatesModal';
 import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
+import { RedeemCodeModal } from './RedeemCodeModal';
+import { useAuthStore } from '@/store/authStore';
 import {
   NodeContextMenu,
   type NodeContextMenuState,
@@ -106,6 +108,8 @@ function CanvasInner() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
   const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>(
     'select'
   );
@@ -447,6 +451,7 @@ function CanvasInner() {
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenShare={() => setShareOpen(true)}
         onOpenApiSettings={() => setApiSettingsOpen(true)}
+        onOpenRedeem={() => setRedeemOpen(true)}
       />
 
       <div
@@ -740,10 +745,16 @@ function CanvasInner() {
       {shareOpen && (
         <ShareModal isOpen={shareOpen} onClose={() => setShareOpen(false)} />
       )}
-      {apiSettingsOpen && (
+      {isAdmin && apiSettingsOpen && (
         <ApiSettingsModal
           isOpen={apiSettingsOpen}
           onClose={() => setApiSettingsOpen(false)}
+        />
+      )}
+      {redeemOpen && (
+        <RedeemCodeModal
+          isOpen={redeemOpen}
+          onClose={() => setRedeemOpen(false)}
         />
       )}
       <LightboxModal />
