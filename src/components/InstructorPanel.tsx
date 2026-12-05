@@ -1,21 +1,21 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Check,
   Coins,
   Copy,
   Loader2,
-  PauseCircle,
-  PlayCircle,
   Plus,
+  RefreshCw,
   Share2,
   Ticket,
   Trash2,
   Users,
 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { useAuthStore } from '@/store/authStore';
 
 interface AdminCodeRecord {
   id: string;
@@ -27,17 +27,44 @@ interface AdminCodeRecord {
   created_at: string;
 }
 
+interface RealStudentRecord {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  created_at: string;
+  available_credits: number;
+  reserved_credits: number;
+  expires_at: string | null;
+  runs_count: number;
+  workspaces_count: number;
+  latest_workspace: string | null;
+}
+
+interface StudentsStats {
+  totalStudents: number;
+  totalRuns: number;
+  totalCreditsLeft: number;
+}
+
 export function InstructorPanel({
   onOpenShare,
 }: {
   onOpenShare: () => void;
 }) {
-  const students = useWorkflowStore((s) => s.students);
-  const activityLog = useWorkflowStore((s) => s.activityLog);
   const sharedItems = useWorkflowStore((s) => s.sharedItems);
-  const grantStudentCredits = useWorkflowStore((s) => s.grantStudentCredits);
-  const toggleStudentStatus = useWorkflowStore((s) => s.toggleStudentStatus);
   const removeSharedItem = useWorkflowStore((s) => s.removeSharedItem);
+  const refreshWallet = useAuthStore((s) => s.refreshWallet);
+
+  const [students, setStudents] = useState<RealStudentRecord[]>([]);
+  const [stats, setStats] = useState<StudentsStats>({
+    totalStudents: 0,
+    totalRuns: 0,
+    totalCreditsLeft: 0,
+  });
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
+  const [grantingUserId, setGrantingUserId] = useState<string | null>(null);
 
   const [creditsAmount, setCreditsAmount] = useState(50);
   const [planDays, setPlanDays] = useState(30);
@@ -48,7 +75,33 @@ export function InstructorPanel({
   const [copied, setCopied] = useState(false);
   const [recentCodes, setRecentCodes] = useState<AdminCodeRecord[]>([]);
 
-  const fetchCodes = async () => {
+  const fetchStudents = useCallback(async () => {
+    setLoadingStudents(true);
+    setStudentsError(null);
+    try {
+      const res = await fetch('/api/admin/students', { cache: 'no-store' });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        stats?: StudentsStats;
+        students?: RealStudentRecord[];
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setStudentsError(json.error || 'تعذر جلب قائمة الطلاب');
+        return;
+      }
+      setStudents(Array.isArray(json.students) ? json.students : []);
+      if (json.stats) {
+        setStats(json.stats);
+      }
+    } catch {
+      setStudentsError('تعذر الاتصال بالخادم');
+    } finally {
+      setLoadingStudents(false);
+    }
+  }, []);
+
+  const fetchCodes = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/codes', { cache: 'no-store' });
       if (!res.ok) return;
@@ -62,29 +115,88 @@ export function InstructorPanel({
     } catch {
       // ignore fetch error
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/admin/codes', { cache: 'no-store' });
-        if (!res.ok || !active) return;
-        const json = (await res.json()) as {
-          ok?: boolean;
-          codes?: AdminCodeRecord[];
-        };
-        if (active && json.ok && Array.isArray(json.codes)) {
-          setRecentCodes(json.codes);
+        const [studentsRes, codesRes] = await Promise.all([
+          fetch('/api/admin/students', { cache: 'no-store' }),
+          fetch('/api/admin/codes', { cache: 'no-store' }),
+        ]);
+
+        if (!active) return;
+
+        if (studentsRes.ok) {
+          const sJson = (await studentsRes.json()) as {
+            ok?: boolean;
+            stats?: StudentsStats;
+            students?: RealStudentRecord[];
+          };
+          if (active && sJson.ok) {
+            setStudents(Array.isArray(sJson.students) ? sJson.students : []);
+            if (sJson.stats) setStats(sJson.stats);
+          }
+        }
+
+        if (codesRes.ok) {
+          const cJson = (await codesRes.json()) as {
+            ok?: boolean;
+            codes?: AdminCodeRecord[];
+          };
+          if (active && cJson.ok && Array.isArray(cJson.codes)) {
+            setRecentCodes(cJson.codes);
+          }
         }
       } catch {
-        // ignore fetch error
+        // ignore initial fetch errors
       }
     })();
     return () => {
       active = false;
     };
   }, []);
+
+  const handleGrantCredits = async (userId: string, amount: number) => {
+    setGrantingUserId(userId);
+    try {
+      const res = await fetch('/api/admin/students/grant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, amount }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        available_credits?: number;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setStudentsError(json.error || 'تعذر إضافة النقاط');
+        return;
+      }
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === userId
+            ? {
+                ...s,
+                available_credits:
+                  json.available_credits ?? s.available_credits + amount,
+              }
+            : s
+        )
+      );
+      setStats((prev) => ({
+        ...prev,
+        totalCreditsLeft: prev.totalCreditsLeft + amount,
+      }));
+      await refreshWallet();
+    } catch {
+      setStudentsError('تعذر الاتصال بالخادم أثناء إضافة النقاط');
+    } finally {
+      setGrantingUserId(null);
+    }
+  };
 
   const handleGenerateCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,9 +240,17 @@ export function InstructorPanel({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const totalRuns = students.reduce((sum, s) => sum + s.runsCount, 0);
-  const totalCreditsLeft = students.reduce((sum, s) => sum + s.credits, 0);
-  const activeCount = students.filter((s) => s.status === 'active').length;
+  const formatDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleDateString('ar-EG', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      return iso;
+    }
+  };
 
   return (
     <div dir="rtl" className="space-y-6">
@@ -138,13 +258,15 @@ export function InstructorPanel({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-[var(--af-text-muted)]">
-            <span>الطلاب التجريبيون</span>
+            <span>الطلاب المسجلون</span>
             <Users className="w-4 h-4 text-[var(--af-accent)]" />
           </div>
           <div className="text-2xl font-bold text-[var(--af-text)] tabular-nums">
-            {activeCount} / {students.length}
+            {stats.totalStudents}
           </div>
-          <div className="text-[11px] text-emerald-500 font-medium">حسابات نشطة</div>
+          <div className="text-[11px] text-emerald-500 font-medium">
+            حسابات حقيقية (Supabase)
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
@@ -153,9 +275,11 @@ export function InstructorPanel({
             <Activity className="w-4 h-4 text-blue-400" />
           </div>
           <div className="text-2xl font-bold text-[var(--af-text)] tabular-nums">
-            {totalRuns}
+            {stats.totalRuns}
           </div>
-          <div className="text-[11px] text-[var(--af-text-muted)]">عملية توليد وتحسين</div>
+          <div className="text-[11px] text-[var(--af-text-muted)]">
+            عملية توليد وتحسين
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
@@ -164,9 +288,11 @@ export function InstructorPanel({
             <Coins className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-2xl font-bold text-[var(--af-text)] tabular-nums">
-            {totalCreditsLeft}
+            {stats.totalCreditsLeft}
           </div>
-          <div className="text-[11px] text-[var(--af-text-muted)]">Credit متبقي للطلاب</div>
+          <div className="text-[11px] text-[var(--af-text-muted)]">
+            Credit متبقي للطلاب
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
@@ -312,7 +438,10 @@ export function InstructorPanel({
               <tbody className="divide-y divide-[var(--af-border)]">
                 {recentCodes.slice(0, 8).map((c) => (
                   <tr key={c.id}>
-                    <td dir="ltr" className="py-1.5 text-right font-mono text-[var(--af-text)]">
+                    <td
+                      dir="ltr"
+                      className="py-1.5 text-right font-mono text-[var(--af-text)]"
+                    >
                       {c.code_prefix}...
                     </td>
                     <td className="py-1.5 font-bold text-[var(--af-accent)] tabular-nums">
@@ -338,7 +467,10 @@ export function InstructorPanel({
                           : 'ملغى'}
                       </span>
                     </td>
-                    <td dir="ltr" className="py-1.5 text-right text-[var(--af-text-muted)]">
+                    <td
+                      dir="ltr"
+                      className="py-1.5 text-right text-[var(--af-text-muted)]"
+                    >
                       {c.transfer_ref || '—'}
                     </td>
                   </tr>
@@ -349,163 +481,171 @@ export function InstructorPanel({
         )}
       </div>
 
-      {/* 5-Student Tracking Table */}
+      {/* Real Students Tracking Table */}
       <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[var(--af-border)] flex items-center justify-between">
           <h3 className="text-sm font-bold text-[var(--af-text)]">
-            متابعة الطلاب (5 حسابات تجريبية)
+            متابعة الطلاب المسجلين ({students.length})
           </h3>
-          <span className="text-[11px] text-[var(--af-text-muted)]">
-            أكواد الدخول: ARCH-101 إلى ARCH-105
-          </span>
+          <button
+            type="button"
+            disabled={loadingStudents}
+            onClick={fetchStudents}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[var(--af-accent)] ${
+                loadingStudents ? 'animate-spin' : ''
+              }`}
+            />
+            <span>تحديث القائمة</span>
+          </button>
         </div>
+
+        {studentsError && (
+          <div className="px-5 py-2.5 bg-red-500/10 border-b border-red-500/30 text-xs text-red-400">
+            {studentsError}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-right text-xs">
             <thead className="bg-[var(--af-surface-2)] text-[var(--af-text-muted)] border-b border-[var(--af-border)]">
               <tr>
                 <th className="px-4 py-3 font-semibold">الطالب</th>
-                <th className="px-4 py-3 font-semibold">الإيميل والهاتف</th>
-                <th className="px-4 py-3 font-semibold">الكود</th>
-                <th className="px-4 py-3 font-semibold">المشروع الحالي</th>
-                <th className="px-4 py-3 font-semibold">الرصيد</th>
+                <th className="px-4 py-3 font-semibold">الإيميل</th>
+                <th className="px-4 py-3 font-semibold">تاريخ التسجيل</th>
+                <th className="px-4 py-3 font-semibold">المشاريع</th>
+                <th className="px-4 py-3 font-semibold">الرصيد المتاح</th>
                 <th className="px-4 py-3 font-semibold">التشغيلات</th>
                 <th className="px-4 py-3 font-semibold">إجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--af-border)]">
-              {students.map((stu) => (
-                <tr key={stu.id} className="hover:bg-[var(--af-surface-2)]/50">
-                  <td className="px-4 py-3">
-                    <div className="font-bold text-[var(--af-text)]">{stu.name}</div>
-                    <div className="text-[10px] text-[var(--af-text-subtle)]">
-                      {stu.lastActive}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div dir="ltr" className="text-right text-[11px] text-[var(--af-text)]">
-                      {stu.email}
-                    </div>
-                    <div dir="ltr" className="text-right text-[10px] text-[var(--af-text-muted)]">
-                      {stu.phone}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="px-2 py-0.5 rounded bg-[var(--af-surface-2)] border border-[var(--af-border)] font-mono text-[11px] font-bold text-[var(--af-accent)]">
-                      {stu.accessCode}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-[11px] text-[var(--af-text-muted)] max-w-[180px] truncate">
-                    {stu.currentProject}
-                  </td>
-                  <td className="px-4 py-3 font-bold tabular-nums text-[var(--af-text)]">
-                    {stu.credits} / {stu.maxCredits}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-[var(--af-text-muted)]">
-                    {stu.runsCount}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => grantStudentCredits(stu.id, 10)}
-                        title="إضافة 10 رصيد"
-                        className="flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--af-accent)]/15 border border-[var(--af-accent)]/40 text-[10px] font-bold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/25 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>10</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleStudentStatus(stu.id)}
-                        title={stu.status === 'active' ? 'إيقاف مؤقت' : 'تفعيل'}
-                        className={`p-1.5 rounded-md border cursor-pointer ${
-                          stu.status === 'active'
-                            ? 'border-emerald-500/30 text-emerald-500 hover:bg-emerald-500/10'
-                            : 'border-red-500/30 text-red-400 hover:bg-red-500/10'
-                        }`}
-                      >
-                        {stu.status === 'active' ? (
-                          <PauseCircle className="w-3.5 h-3.5" />
-                        ) : (
-                          <PlayCircle className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
+              {students.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-4 py-8 text-center text-xs text-[var(--af-text-muted)]"
+                  >
+                    {loadingStudents
+                      ? 'جاري تحميل بيانات الطلاب من Supabase...'
+                      : 'لا يوجد طلاب مسجلون بعد'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                students.map((stu) => (
+                  <tr
+                    key={stu.id}
+                    className="hover:bg-[var(--af-surface-2)]/50"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-[var(--af-text)]">
+                        {stu.full_name}
+                      </div>
+                      <span
+                        className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          stu.role === 'admin'
+                            ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)]'
+                            : 'bg-emerald-500/15 text-emerald-400'
+                        }`}
+                      >
+                        {stu.role === 'admin' ? 'أدمن' : 'طالب'}
+                      </span>
+                    </td>
+                    <td
+                      dir="ltr"
+                      className="px-4 py-3 text-right text-[11px] text-[var(--af-text)]"
+                    >
+                      {stu.email}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-[var(--af-text-muted)]">
+                      {formatDate(stu.created_at)}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-[var(--af-text-muted)] max-w-[180px] truncate">
+                      {stu.latest_workspace
+                        ? `${stu.latest_workspace} (${stu.workspaces_count})`
+                        : `${stu.workspaces_count} مشاريع`}
+                    </td>
+                    <td className="px-4 py-3 font-bold tabular-nums text-[var(--af-text)]">
+                      {stu.available_credits}
+                      {stu.reserved_credits > 0 && (
+                        <span className="mr-1 text-[10px] text-amber-400">
+                          (محجوز: {stu.reserved_credits})
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 tabular-nums text-[var(--af-text-muted)]">
+                      {stu.runs_count}
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        disabled={grantingUserId === stu.id}
+                        onClick={() => handleGrantCredits(stu.id, 10)}
+                        title="إضافة 10 رصيد"
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--af-accent)]/15 border border-[var(--af-accent)]/40 text-[10px] font-bold text-[var(--af-accent)] hover:bg-[var(--af-accent)]/25 cursor-pointer disabled:opacity-50"
+                      >
+                        {grantingUserId === stu.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Plus className="w-3 h-3" />
+                        )}
+                        <span>10</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Activity Log & Shared Board Management */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-3">
+      {/* Shared Board Items Management */}
+      <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold text-[var(--af-text)]">
-            سجل النشاط المباشر
+            المحتوى المشترك على اللوحة ({sharedItems.length})
           </h3>
-          <div className="space-y-2 max-h-56 overflow-y-auto arch-scroll">
-            {activityLog.map((entry) => (
-              <div
-                key={entry.id}
-                className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs"
-              >
-                <div>
-                  <span className="font-bold text-[var(--af-text)]">
-                    {entry.studentName}
-                  </span>{' '}
-                  <span className="text-[var(--af-text-muted)]">
-                    — {entry.action}
-                  </span>
-                </div>
-                <span className="text-[10px] font-semibold text-[var(--af-accent)] shrink-0">
-                  -{entry.creditsUsed} Cr • {entry.timestamp}
-                </span>
-              </div>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className="text-[11px] font-semibold text-[var(--af-accent)] hover:underline cursor-pointer"
+          >
+            + إضافة مشاركة
+          </button>
         </div>
 
-        <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-[var(--af-text)]">
-              المنشورات على اللوحة الرئيسية ({sharedItems.length})
-            </h3>
-            <button
-              type="button"
-              onClick={onOpenShare}
-              className="text-[11px] font-semibold text-[var(--af-accent)] hover:underline cursor-pointer"
+        <div className="space-y-2 max-h-60 overflow-y-auto arch-scroll">
+          {sharedItems.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-start justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs"
             >
-              + إضافة مشاركة
-            </button>
-          </div>
-          <div className="space-y-2 max-h-56 overflow-y-auto arch-scroll">
-            {sharedItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-bold text-[var(--af-text)] truncate">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-[var(--af-accent)]/15 text-[var(--af-accent)] text-[10px] font-bold">
+                    {item.kind === 'flow' ? 'مسار Flow' : 'برومبت'}
+                  </span>
+                  <span className="font-bold text-[var(--af-text)] truncate">
                     {item.title}
-                  </div>
-                  <div className="text-[10px] text-[var(--af-text-muted)]">
-                    {item.kind === 'flow' ? 'مسار عمل' : 'برومبت'} • {item.category}
-                  </div>
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => removeSharedItem(item.id)}
-                  title="إزالة من اللوحة الرئيسية"
-                  className="p-1.5 rounded-md text-[var(--af-text-subtle)] hover:text-red-500 cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <p className="text-[11px] text-[var(--af-text-muted)] truncate mt-0.5">
+                  {item.description}
+                </p>
               </div>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => removeSharedItem(item.id)}
+                title="حذف من اللوحة"
+                className="p-1 text-[var(--af-text-subtle)] hover:text-red-400 cursor-pointer shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     </div>
