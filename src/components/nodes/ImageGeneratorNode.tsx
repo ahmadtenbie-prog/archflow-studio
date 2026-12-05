@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { AlertCircle, ChevronDown, Cpu, Maximize2 } from 'lucide-react';
+import { AlertCircle, ChevronDown, Cpu, Loader2, Maximize2 } from 'lucide-react';
 import type {
   AspectRatio,
   ExecutionProvider,
@@ -11,6 +11,7 @@ import type {
 } from '@/types/workflow';
 import { PORT_COLORS } from '@/lib/constants';
 import { useWorkflowStore } from '@/store/workflowStore';
+import { useAuthStore } from '@/store/authStore';
 import { NodeRunButton, NodeShell } from './NodeShell';
 import { TypedHandle } from './TypedHandle';
 
@@ -28,6 +29,7 @@ const ASPECT_RATIO_OPTIONS: {
 ];
 
 const MODELS: GeneratorModel[] = ['Flux Dev', 'Flux Pro', 'Nano Banana'];
+const GENERATE_CREDIT_COST = 7;
 
 function AspectRatioFrameIcon({ ratio }: { ratio: AspectRatio }) {
   const opt =
@@ -49,13 +51,20 @@ export function ImageGeneratorNode({
   selected,
 }: NodeProps<ImageGeneratorFlowNode>) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
-  const runNode = useWorkflowStore((s) => s.runNode);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const showToast = useWorkflowStore((s) => s.showToast);
+  const apiSettings = useWorkflowStore((s) => s.apiSettings);
   const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+  const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
+  const upstreamRefImage = useWorkflowStore((s) =>
+    s.getUpstreamImage(id, 'image-ref-in')
+  );
+  const refreshWallet = useAuthStore((s) => s.refreshWallet);
+
   const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
   const ratioMenuRef = useRef<HTMLDivElement>(null);
 
-  const provider: ExecutionProvider = data.provider ?? 'mock';
+  const provider: ExecutionProvider = data.provider ?? 'runninghub';
 
   useEffect(() => {
     if (!ratioMenuOpen) return;
@@ -76,6 +85,97 @@ export function ImageGeneratorNode({
     });
   };
 
+  const handleGenerate = async () => {
+    if (data.status === 'running') return;
+
+    const prompt = upstreamText?.trim() ?? '';
+    if (!prompt && !upstreamRefImage) {
+      const msg = 'يرجى توصيل برومبت نصي أو صورة مرجعية أولاً';
+      updateNodeData(id, { errorMessage: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    updateNodeData(id, {
+      status: 'running',
+      progress: 12,
+      errorMessage: null,
+    });
+
+    let pct = 12;
+    const timer = setInterval(() => {
+      pct = Math.min(90, pct + 4);
+      updateNodeData(id, { progress: pct });
+    }, 800);
+
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (apiSettings.runninghubKey.trim()) {
+        headers['x-runninghub-key'] = apiSettings.runninghubKey.trim();
+      }
+      if (apiSettings.runninghubBaseUrl.trim()) {
+        headers['x-runninghub-base-url'] = apiSettings.runninghubBaseUrl.trim();
+      }
+
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          prompt,
+          aspectRatio: data.aspectRatio,
+          model: data.model,
+          refImageUrl: upstreamRefImage,
+          workflowId:
+            data.workflowId?.trim() ||
+            apiSettings.runninghubDefaultWorkflowId.trim() ||
+            undefined,
+        }),
+      });
+
+      const json = (await res.json()) as {
+        ok?: boolean;
+        imageUrl?: string;
+        remainingCredits?: number;
+        creditsUsed?: number;
+        error?: string;
+        refunded?: boolean;
+      };
+
+      if (!res.ok || !json.ok || !json.imageUrl) {
+        const errBase = json.error || 'تعذر توليد الصورة عبر RunningHub';
+        const fullErr = json.refunded
+          ? `${errBase} — تم استرداد النقاط المحجوزة دون نقصان`
+          : errBase;
+        throw new Error(fullErr);
+      }
+
+      updateNodeData(id, {
+        outputUrl: json.imageUrl,
+        status: 'completed',
+        progress: 100,
+        creditCost: json.creditsUsed ?? GENERATE_CREDIT_COST,
+        errorMessage: null,
+      });
+
+      await refreshWallet();
+      showToast('تم توليد الصورة المعمارية بنجاح', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'فشل توليد الصورة — تم استرداد النقاط';
+      updateNodeData(id, {
+        status: 'error',
+        progress: 0,
+        errorMessage: msg,
+      });
+      await refreshWallet();
+      showToast(msg, 'error');
+    } finally {
+      clearInterval(timer);
+    }
+  };
+
   return (
     <NodeShell
       id={id}
@@ -85,48 +185,35 @@ export function ImageGeneratorNode({
       widthClass="w-[380px]"
       accentDotColor={PORT_COLORS.image}
     >
-      {/* Provider Selector */}
-      <div className="space-y-1">
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-          Execution Provider
-        </label>
-        <select
-          value={provider}
-          onChange={(e) =>
-            updateNodeData(id, {
-              provider: e.target.value as ExecutionProvider,
-              errorMessage: null,
-            })
-          }
-          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
-        >
-          <option value="mock">Mock Mode (Local)</option>
-          <option value="fal">
-            Fal.ai {configuredProviders.fal ? '● Live' : '(Mock Fallback)'}
-          </option>
-          <option value="runninghub">
-            RunningHub ComfyUI{' '}
-            {configuredProviders.runninghub ? '● Live' : '(Mock Fallback)'}
-          </option>
-        </select>
-      </div>
-
-      {provider === 'runninghub' && (
-        <div className="space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
+      {/* RunningHub Workflow ID */}
+      <div dir="rtl" className="space-y-1">
+        <div className="flex items-center justify-between">
+          <label className="block text-[10px] font-semibold text-[var(--af-text-subtle)]">
             RunningHub Workflow ID
           </label>
-          <input
-            type="text"
-            value={data.workflowId ?? ''}
-            onChange={(e) =>
-              updateNodeData(id, { workflowId: e.target.value })
-            }
-            placeholder="e.g., 1894562310982"
-            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
-          />
+          <span className="text-[10px] text-emerald-400 font-medium">
+            {configuredProviders.runninghub || apiSettings.runninghubKey
+              ? '● متصل'
+              : 'مفتاح السيرفر'}
+          </span>
         </div>
-      )}
+        <input
+          type="text"
+          dir="ltr"
+          value={data.workflowId ?? ''}
+          onChange={(e) =>
+            updateNodeData(id, {
+              workflowId: e.target.value,
+              provider: 'runninghub' as ExecutionProvider,
+            })
+          }
+          placeholder={
+            apiSettings.runninghubDefaultWorkflowId ||
+            'اختياري إذا كان مضبوطاً على السيرفر'
+          }
+          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] font-mono placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
+        />
+      </div>
 
       {/* Controls Grid */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -197,16 +284,22 @@ export function ImageGeneratorNode({
         </div>
       </div>
 
+      {/* Hidden/kept provider info for type compatibility */}
+      <input type="hidden" value={provider} readOnly />
+
       <NodeRunButton
         status={data.status}
         progress={data.progress}
-        creditCost={data.creditCost}
-        onRun={() => runNode(id)}
+        creditCost={GENERATE_CREDIT_COST}
+        onRun={handleGenerate}
         label="Generate"
       />
 
       {data.errorMessage && (
-        <div className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
+        <div
+          dir="rtl"
+          className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400"
+        >
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="leading-snug">{data.errorMessage}</span>
         </div>
@@ -223,7 +316,17 @@ export function ImageGeneratorNode({
           data.outputUrl ? 'cursor-zoom-in' : ''
         }`}
       >
-        {data.outputUrl ? (
+        {data.status === 'running' ? (
+          <div
+            dir="rtl"
+            className="flex flex-col items-center justify-center gap-2 px-4 text-center"
+          >
+            <Loader2 className="w-5 h-5 animate-spin text-[var(--af-accent)]" />
+            <span className="text-[11px] text-[var(--af-text-muted)]">
+              جاري التوليد عبر RunningHub...
+            </span>
+          </div>
+        ) : data.outputUrl ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -244,10 +347,11 @@ export function ImageGeneratorNode({
             </button>
           </>
         ) : (
-          <span className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center">
-            {data.status === 'running'
-              ? 'Synthesizing architectural render...'
-              : 'Click Run to synthesize render'}
+          <span
+            dir="rtl"
+            className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center"
+          >
+            اضغط Generate لبدء التوليد المعماري
           </span>
         )}
       </div>

@@ -143,3 +143,62 @@ export async function enhanceArchitecturalPrompt(
   const enhancedText = rawText.replace(/^["']|["']$/g, '').trim();
   return { enhancedText, openRouterModel, credits };
 }
+
+export interface RunningHubGenerateParams {
+  prompt: string;
+  aspectRatio?: string;
+  model?: string;
+  refImageUrl?: string;
+  workflowId?: string;
+  apiKey?: string;
+  baseUrl?: string;
+}
+
+export async function generateWithRunningHub(
+  params: RunningHubGenerateParams
+): Promise<{ taskId: string; imageUrl: string }> {
+  const { runRunningHubWorkflow } = await import('@/lib/server/providers');
+
+  const apiKey =
+    params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const workflowId =
+    params.workflowId?.trim() ||
+    process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
+
+  if (!apiKey || !workflowId) {
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
+  const nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[] = [
+    {
+      nodeId: '6',
+      fieldName: 'text',
+      fieldValue: params.prompt || 'Modern architectural visualization render',
+    },
+    {
+      nodeId: '5',
+      fieldName: 'aspect_ratio',
+      fieldValue: params.aspectRatio || '16:9',
+    },
+    {
+      nodeId: '4',
+      fieldName: 'model',
+      fieldValue: params.model || 'Flux Pro',
+    },
+  ];
+
+  if (params.refImageUrl) {
+    nodeInfoList.push({
+      nodeId: '10',
+      fieldName: 'image',
+      fieldValue: params.refImageUrl,
+    });
+  }
+
+  return runRunningHubWorkflow({
+    workflowId,
+    nodeInfoList,
+    apiKey,
+    baseUrl: params.baseUrl,
+  });
+}

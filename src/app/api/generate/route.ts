@@ -1,176 +1,228 @@
+import crypto from 'node:crypto';
+import net from 'node:net';
 import { NextResponse } from 'next/server';
-import type { AspectRatio, ExecutionProvider } from '@/types/workflow';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { generateWithRunningHub } from '@/lib/ai/providers';
 import {
-  getMockGeneratedImage,
-  mapAspectRatioToFalSize,
-  mapModelToFalEndpoint,
-  runRunningHubWorkflow,
-} from '@/lib/server/providers';
+  IMAGE_GENERATE_CREDITS,
+  commit_credits,
+  refund_credits,
+  reserve_credits,
+} from '@/lib/ai/billingGuard';
 
 export const maxDuration = 120;
 
+const MAX_DATA_URL_LENGTH = 7_000_000;
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (net.isIP(h)) {
+    if (
+      h === '::1' ||
+      h.startsWith('fe80:') ||
+      h.startsWith('fc') ||
+      h.startsWith('fd')
+    ) {
+      return true;
+    }
+    const parts = h.split('.').map(Number);
+    if (parts.length === 4) {
+      const [a, b] = parts;
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function validateRefImage(raw: string | null | undefined): string | undefined {
+  const val = raw?.trim();
+  if (!val) return undefined;
+
+  if (val.startsWith('data:image/')) {
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(val)) {
+      throw new Error('صيغة الصورة المرجعية غير مدعومة (PNG/JPG/WebP فقط)');
+    }
+    if (val.length > MAX_DATA_URL_LENGTH) {
+      throw new Error('حجم الصورة المرجعية كبير جداً (الحد الأقصى 5MB)');
+    }
+    return val;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(val);
+  } catch {
+    throw new Error('رابط الصورة المرجعية غير صالح');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('يُسمح فقط بروابط HTTPS الآمنة للصورة المرجعية');
+  }
+  if (isPrivateOrLocalHost(parsed.hostname)) {
+    throw new Error('عنوان محظور في الصورة المرجعية');
+  }
+  return parsed.toString();
+}
+
 interface GenerateRequestBody {
   prompt?: string;
-  provider?: ExecutionProvider;
+  aspectRatio?: string;
   model?: string;
-  aspectRatio?: AspectRatio;
+  refImageUrl?: string | null;
   referenceImageUrl?: string | null;
   workflowId?: string;
+  idempotencyKey?: string;
 }
 
 export async function POST(request: Request) {
-  try {
-    const body = (await request.json()) as GenerateRequestBody;
-    const prompt = body.prompt?.trim() ?? '';
-    const requestedProvider: ExecutionProvider = body.provider ?? 'mock';
-    const model = body.model ?? 'Flux Pro';
-    const aspectRatio: AspectRatio = body.aspectRatio ?? '16:9';
-    const rawRef = body.referenceImageUrl?.trim() ?? '';
-    const refUrl =
-      rawRef && (/^https?:\/\//i.test(rawRef) || rawRef.startsWith('data:image/'))
-        ? rawRef
-        : undefined;
+  let jobId: string | null = null;
 
-    if (!prompt && !refUrl) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { ok: false, error: 'يجب تسجيل الدخول أولاً لتوليد الصور' },
+        { status: 401 }
+      );
+    }
+
+    const body = (await request.json().catch(() => ({}))) as GenerateRequestBody;
+    const prompt = body.prompt?.trim() ?? '';
+    const aspectRatio = body.aspectRatio?.trim() || '16:9';
+    const model = body.model?.trim() || 'Flux Pro';
+
+    let refImageUrl: string | undefined;
+    try {
+      refImageUrl = validateRefImage(body.refImageUrl ?? body.referenceImageUrl);
+    } catch (err) {
       return NextResponse.json(
         {
           ok: false,
-          provider: requestedProvider,
-          error: 'A prompt or reference image URL is required',
+          error: err instanceof Error ? err.message : 'رابط الصورة المرجعية غير صالح',
         },
         { status: 400 }
       );
     }
 
-    const falKey =
-      request.headers.get('x-fal-key')?.trim() || process.env.FAL_KEY?.trim();
+    if (!prompt && !refImageUrl) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'يرجى إدخال برومبت نصي أو توصيل صورة مرجعية أولاً',
+        },
+        { status: 400 }
+      );
+    }
+
     const rhKey =
       request.headers.get('x-runninghub-key')?.trim() ||
       process.env.RUNNINGHUB_API_KEY?.trim();
     const rhBaseUrl =
       request.headers.get('x-runninghub-base-url')?.trim() ||
       process.env.RUNNINGHUB_BASE_URL?.trim();
+    const workflowId =
+      body.workflowId?.trim() ||
+      process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
 
-    // Safe Mock Mode fallback if Mock selected or required key is missing
-    if (
-      requestedProvider === 'mock' ||
-      (requestedProvider === 'fal' && !falKey) ||
-      (requestedProvider === 'runninghub' && !rhKey)
-    ) {
-      await new Promise((r) => setTimeout(r, 1100));
-      const missingKey =
-        requestedProvider === 'fal'
-          ? 'FAL_KEY'
-          : requestedProvider === 'runninghub'
-          ? 'RUNNINGHUB_API_KEY'
-          : null;
-
-      return NextResponse.json({
-        ok: true,
-        mode: 'mock',
-        provider: 'mock',
-        fallbackReason: missingKey
-          ? `${missingKey} not configured — fell back to Mock Mode`
-          : undefined,
-        imageUrl: getMockGeneratedImage(prompt),
-      });
-    }
-
-    if (requestedProvider === 'fal') {
-      const endpoint = mapModelToFalEndpoint(model, Boolean(refUrl));
-      const payload: Record<string, unknown> = {
-        prompt: prompt || 'Modern architectural visualization render',
-        image_size: mapAspectRatioToFalSize(aspectRatio),
-        num_images: 1,
-      };
-      if (refUrl) {
-        payload.image_url = refUrl;
-        payload.strength = 0.75;
-      }
-
-      const res = await fetch(`https://fal.run/${endpoint}`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Key ${falKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        return NextResponse.json(
-          {
-            ok: false,
-            provider: 'fal',
-            error: `Fal.ai API error (${res.status}): ${errText.slice(0, 140) || res.statusText}`,
-          },
-          { status: 502 }
-        );
-      }
-
-      const json = (await res.json()) as {
-        images?: Array<{ url?: string }>;
-        image?: { url?: string };
-      };
-      const imageUrl = json.images?.[0]?.url || json.image?.url;
-
-      if (!imageUrl) {
-        return NextResponse.json(
-          { ok: false, provider: 'fal', error: 'Fal.ai did not return an image URL' },
-          { status: 502 }
-        );
-      }
-
-      return NextResponse.json({
-        ok: true,
-        mode: 'live',
-        provider: 'fal',
-        endpoint,
-        imageUrl,
-      });
-    }
-
-    // RunningHub ComfyUI execution
-    const workflowId = body.workflowId?.trim();
-    if (!workflowId) {
+    if (!rhKey || !workflowId) {
       return NextResponse.json(
         {
           ok: false,
           provider: 'runninghub',
-          error: 'RunningHub Workflow ID is required',
+          error: 'يرجى إدخال Workflow ID وتفعيل مفتاح RunningHub على السيرفر',
         },
-        { status: 400 }
+        { status: 503 }
       );
     }
 
-    const nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[] = [
-      { nodeId: '6', fieldName: 'text', fieldValue: prompt },
-    ];
-    if (refUrl) {
-      nodeInfoList.push({ nodeId: '10', fieldName: 'image', fieldValue: refUrl });
+    const idempotencyKey =
+      body.idempotencyKey?.trim() ||
+      `generate:${user.id}:${crypto.randomUUID()}`;
+
+    try {
+      jobId = await reserve_credits({
+        userId: user.id,
+        credits: IMAGE_GENERATE_CREDITS,
+        provider: 'runninghub',
+        model,
+        idempotencyKey,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر حجز الرصيد';
+      if (msg === 'INSUFFICIENT_CREDITS') {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `رصيدك غير كافٍ (التوليد يتطلب ${IMAGE_GENERATE_CREDITS} نقاط)`,
+          },
+          { status: 402 }
+        );
+      }
+      return NextResponse.json({ ok: false, error: msg }, { status: 500 });
     }
 
-    const rhResult = await runRunningHubWorkflow({
+    const rhResult = await generateWithRunningHub({
+      prompt,
+      aspectRatio,
+      model,
+      refImageUrl,
       workflowId,
-      nodeInfoList,
       apiKey: rhKey,
       baseUrl: rhBaseUrl,
     });
+
+    await commit_credits({ jobId, outputUrl: rhResult.imageUrl });
+
+    const admin = createAdminClient();
+    const { data: wallet } = await admin
+      .from('wallets')
+      .select('available_credits')
+      .eq('user_id', user.id)
+      .single();
 
     return NextResponse.json({
       ok: true,
       mode: 'live',
       provider: 'runninghub',
-      taskId: rhResult.taskId,
       imageUrl: rhResult.imageUrl,
+      remainingCredits: wallet?.available_credits ?? 0,
+      creditsUsed: IMAGE_GENERATE_CREDITS,
+      jobId,
     });
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'فشل توليد الصورة';
+    if (jobId) {
+      await refund_credits({ jobId, error: msg }).catch(() => {});
+    }
     return NextResponse.json(
       {
         ok: false,
-        provider: 'generate',
-        error: err instanceof Error ? err.message : 'Unexpected server error',
+        provider: 'runninghub',
+        error: msg,
+        refunded: Boolean(jobId),
       },
       { status: 500 }
     );

@@ -1,5 +1,19 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 
+export const IMAGE_GENERATE_CREDITS = 7;
+
+export function getCreditCostForAction(
+  action: 'image_generate' | 'image_upscale' | 'prompt_enhance',
+  model?: string
+): number {
+  if (action === 'image_generate') return IMAGE_GENERATE_CREDITS;
+  if (action === 'image_upscale') return 3;
+  const m = (model ?? '').toLowerCase();
+  if (m.includes('gpt-4o') && !m.includes('mini')) return 2;
+  if (m.includes('claude')) return 2;
+  return 1;
+}
+
 export interface ReserveCreditsParams {
   userId: string;
   credits: number;
