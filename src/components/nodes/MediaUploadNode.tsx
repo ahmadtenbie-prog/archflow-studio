@@ -32,10 +32,6 @@ export function MediaUploadNode({
     setIsCompressing(true);
     setImgError(false);
     try {
-      if (data.imageUrl && data.imageUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(data.imageUrl);
-      }
-
       const result = await compressImageToObjectUrl(file);
       updateNodeData(id, {
         imageUrl: result.objectUrl,
@@ -54,9 +50,6 @@ export function MediaUploadNode({
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     setImgError(false);
-    if (data.imageUrl && data.imageUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(data.imageUrl);
-    }
     updateNodeData(id, {
       imageUrl: null,
       fileName: null,

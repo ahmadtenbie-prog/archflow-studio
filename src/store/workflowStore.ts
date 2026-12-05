@@ -99,6 +99,7 @@ interface WorkflowState {
   removeSharedItem: (itemId: string) => void;
   useSharedItem: (item: SharedBoardItem) => void;
   hydrateSharedItems: () => void;
+  hydrateWorkspace: () => void;
   hydrateApiSettings: () => void;
   setApiSettings: (
     patch: Partial<{
@@ -250,6 +251,40 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
     set({ saveStatus: 'saving' });
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
+      if (typeof window !== 'undefined') {
+        try {
+          const state = get();
+          const syncedSpaces = state.spaces.map((sp) =>
+            sp.id === state.activeSpaceId
+              ? {
+                  ...sp,
+                  title: state.projectTitle,
+                  nodes: state.nodes,
+                  edges: state.edges,
+                  updatedAt: Date.now(),
+                }
+              : sp
+          );
+          window.localStorage.setItem(
+            'archflow-workspace-v1',
+            JSON.stringify({
+              spaces: syncedSpaces,
+              activeSpaceId: state.activeSpaceId,
+              projectTitle: state.projectTitle,
+              students: state.students,
+              activityLog: state.activityLog,
+              currentStudentId: state.currentStudentId,
+              studentName: state.studentName,
+              role: state.role,
+            })
+          );
+        } catch {
+          get().showToast(
+            'تعذر الحفظ المحلي (قد تكون مساحة المتصفح ممتلئة)',
+            'error'
+          );
+        }
+      }
       set({ saveStatus: 'saved' });
     }, 450);
   };
@@ -373,9 +408,67 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         const raw = window.localStorage.getItem('archflow-shared-v1');
         if (raw) {
           const parsed = JSON.parse(raw) as SharedBoardItem[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             set({ sharedItems: parsed });
           }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    },
+
+    hydrateWorkspace: () => {
+      if (typeof window === 'undefined') return;
+      try {
+        const raw = window.localStorage.getItem('archflow-workspace-v1');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          spaces?: SpaceRecord[];
+          activeSpaceId?: string;
+          projectTitle?: string;
+          students?: StudentAccount[];
+          activityLog?: ActivityLogEntry[];
+          currentStudentId?: string;
+          studentName?: string;
+          role?: 'student' | 'instructor';
+        };
+        if (Array.isArray(parsed.spaces) && parsed.spaces.length > 0) {
+          const activeId =
+            parsed.activeSpaceId &&
+            parsed.spaces.some((s) => s.id === parsed.activeSpaceId)
+              ? parsed.activeSpaceId
+              : parsed.spaces[0].id;
+          const activeSpace = parsed.spaces.find((s) => s.id === activeId);
+          set({
+            spaces: parsed.spaces,
+            activeSpaceId: activeId,
+            projectTitle:
+              parsed.projectTitle ?? activeSpace?.title ?? get().projectTitle,
+            nodes: activeSpace?.nodes ?? get().nodes,
+            edges: activeSpace?.edges ?? get().edges,
+          });
+        }
+        if (Array.isArray(parsed.students) && parsed.students.length > 0) {
+          set({ students: parsed.students });
+        }
+        if (Array.isArray(parsed.activityLog)) {
+          set({ activityLog: parsed.activityLog });
+        }
+        if (parsed.currentStudentId) {
+          const stu = (parsed.students ?? get().students).find(
+            (s) => s.id === parsed.currentStudentId
+          );
+          if (stu) {
+            set({
+              currentStudentId: stu.id,
+              studentName: stu.name,
+              credits: stu.credits,
+              maxCredits: stu.maxCredits,
+            });
+          }
+        }
+        if (parsed.role === 'student' || parsed.role === 'instructor') {
+          set({ role: parsed.role });
         }
       } catch {
         // ignore storage errors
@@ -1433,9 +1526,12 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         }
       }
 
-      // Deduct credits, sync active student record, log activity, & mark running
+      // Deduct credits (only charge student record when role === 'student')
+      const isStudentRole = get().role === 'student';
       set((state) => {
-        const nextCredits = state.credits - creditCost;
+        const nextCredits = isStudentRole
+          ? state.credits - creditCost
+          : state.credits;
         const actionLabel =
           node.type === 'imageGeneratorNode'
             ? `Image Generator (${node.data.model})`
@@ -1445,25 +1541,27 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
 
         const newLog: ActivityLogEntry = {
           id: `act-${Date.now().toString(36)}`,
-          studentName: state.studentName,
+          studentName: isStudentRole ? state.studentName : 'المدرب',
           action: actionLabel,
-          creditsUsed: creditCost,
+          creditsUsed: isStudentRole ? creditCost : 0,
           timestamp: 'الآن',
         };
 
         return {
           credits: nextCredits,
-          students: state.students.map((s) =>
-            s.id === state.currentStudentId
-              ? {
-                  ...s,
-                  credits: nextCredits,
-                  runsCount: s.runsCount + 1,
-                  lastActive: 'الآن',
-                  currentProject: state.projectTitle,
-                }
-              : s
-          ),
+          students: isStudentRole
+            ? state.students.map((s) =>
+                s.id === state.currentStudentId
+                  ? {
+                      ...s,
+                      credits: nextCredits,
+                      runsCount: s.runsCount + 1,
+                      lastActive: 'الآن',
+                      currentProject: state.projectTitle,
+                    }
+                  : s
+              )
+            : state.students,
           activityLog: [newLog, ...state.activityLog].slice(0, 20),
           edges: state.edges.map((e) =>
             e.target === nodeId || e.source === nodeId
@@ -1617,7 +1715,23 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Execution failed';
-        set((state) => ({ credits: state.credits + creditCost }));
+        if (isStudentRole) {
+          set((state) => {
+            const refunded = state.credits + creditCost;
+            return {
+              credits: refunded,
+              students: state.students.map((s) =>
+                s.id === state.currentStudentId
+                  ? {
+                      ...s,
+                      credits: refunded,
+                      runsCount: Math.max(0, s.runsCount - 1),
+                    }
+                  : s
+              ),
+            };
+          });
+        }
         get().updateNodeData(nodeId, {
           status: 'error',
           progress: 0,
@@ -1633,6 +1747,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
               : e
           ),
         }));
+        triggerAutoSave();
       }
     },
 
@@ -1666,10 +1781,27 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
 
         [...nodes].sort((a, b) => a.position.x - b.position.x).forEach(visit);
 
+        let failedCount = 0;
         for (const node of ordered) {
           await get().runNode(node.id);
+          const latest = get().nodes.find((n) => n.id === node.id);
+          if (
+            latest &&
+            'status' in latest.data &&
+            latest.data.status === 'error'
+          ) {
+            failedCount++;
+          }
         }
-        get().showToast('Workflow execution complete', 'success');
+
+        if (failedCount > 0) {
+          get().showToast(
+            `انتهى التشغيل مع ${failedCount} عقدة فاشلة`,
+            'error'
+          );
+        } else if (ordered.length > 0) {
+          get().showToast('Workflow execution complete', 'success');
+        }
       } finally {
         set({ isRunningAll: false });
       }

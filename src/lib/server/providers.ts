@@ -58,6 +58,72 @@ export function getMockUpscaledImage(inputUrl: string): string {
     : '/renders/villa-upscaled.jpg';
 }
 
+const ALLOWED_RUNNINGHUB_HOSTS = new Set([
+  'www.runninghub.ai',
+  'runninghub.ai',
+  'api.runninghub.ai',
+  'www.runninghub.cn',
+  'runninghub.cn',
+]);
+
+export function sanitizeRunningHubBaseUrl(raw?: string): string {
+  const candidate =
+    raw?.trim() ||
+    process.env.RUNNINGHUB_BASE_URL?.trim() ||
+    'https://www.runninghub.ai';
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error('Invalid RunningHub Base URL');
+  }
+  if (parsed.protocol !== 'https:' || !ALLOWED_RUNNINGHUB_HOSTS.has(parsed.hostname)) {
+    throw new Error(
+      `Blocked RunningHub Base URL (${parsed.hostname}): only official runninghub.ai / runninghub.cn domains are allowed`
+    );
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+}
+
+export async function uploadImageToRunningHub(params: {
+  dataUrl: string;
+  apiKey: string;
+  baseUrl: string;
+}): Promise<string> {
+  const match = params.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) {
+    throw new Error('Invalid base64 image data URL');
+  }
+  const mimeType = match[1];
+  const buffer = Buffer.from(match[2], 'base64');
+  const ext = mimeType.includes('png') ? 'png' : 'jpg';
+  const form = new FormData();
+  form.append('apiKey', params.apiKey);
+  form.append('fileType', 'image');
+  form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
+
+  const res = await fetch(`${params.baseUrl}/task/openapi/upload`, {
+    method: 'POST',
+    body: form,
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`RunningHub image upload failed (${res.status})`);
+  }
+
+  const json = (await res.json()) as {
+    code?: number;
+    msg?: string;
+    data?: { fileName?: string };
+  };
+  const fileName = json.data?.fileName;
+  if (!fileName) {
+    throw new Error(json.msg || 'RunningHub upload did not return fileName');
+  }
+  return fileName;
+}
+
 export async function runRunningHubWorkflow(params: {
   workflowId: string;
   nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[];
@@ -65,15 +131,26 @@ export async function runRunningHubWorkflow(params: {
   baseUrl?: string;
 }): Promise<{ taskId: string; imageUrl: string }> {
   const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
-  const baseUrl = (
-    params.baseUrl?.trim() ||
-    process.env.RUNNINGHUB_BASE_URL?.trim() ||
-    'https://www.runninghub.ai'
-  ).replace(/\/+$/, '');
+  const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
 
   if (!apiKey) {
     throw new Error('RUNNINGHUB_API_KEY is not configured');
   }
+
+  // Upload any data:image/... fields to RunningHub first
+  const resolvedNodes = await Promise.all(
+    params.nodeInfoList.map(async (item) => {
+      if (item.fieldValue.startsWith('data:image/')) {
+        const fileName = await uploadImageToRunningHub({
+          dataUrl: item.fieldValue,
+          apiKey,
+          baseUrl,
+        });
+        return { ...item, fieldValue: fileName };
+      }
+      return item;
+    })
+  );
 
   const createRes = await fetch(`${baseUrl}/task/openapi/create`, {
     method: 'POST',
@@ -81,8 +158,9 @@ export async function runRunningHubWorkflow(params: {
     body: JSON.stringify({
       apiKey,
       workflowId: params.workflowId,
-      nodeInfoList: params.nodeInfoList,
+      nodeInfoList: resolvedNodes,
     }),
+    signal: AbortSignal.timeout(15000),
   });
 
   if (!createRes.ok) {
@@ -100,15 +178,16 @@ export async function runRunningHubWorkflow(params: {
     throw new Error(createJson.msg || 'RunningHub did not return a taskId');
   }
 
-  // Poll RunningHub task status up to ~40s
-  const maxAttempts = 20;
+  // Poll RunningHub task status up to ~120s
+  const maxAttempts = 40;
   for (let i = 0; i < maxAttempts; i++) {
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 3000));
 
     const statusRes = await fetch(`${baseUrl}/task/openapi/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey, taskId }),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!statusRes.ok) continue;
@@ -127,6 +206,7 @@ export async function runRunningHubWorkflow(params: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ apiKey, taskId }),
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!outRes.ok) {
@@ -146,7 +226,7 @@ export async function runRunningHubWorkflow(params: {
     }
   }
 
-  throw new Error('RunningHub workflow timed out after 40 seconds');
+  throw new Error('RunningHub workflow timed out after 120 seconds');
 }
 
 export async function testRunningHubConnection(params: {
@@ -154,21 +234,18 @@ export async function testRunningHubConnection(params: {
   baseUrl?: string;
 }): Promise<{ ok: boolean; message: string }> {
   const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
-  const baseUrl = (
-    params.baseUrl?.trim() ||
-    process.env.RUNNINGHUB_BASE_URL?.trim() ||
-    'https://www.runninghub.ai'
-  ).replace(/\/+$/, '');
 
   if (!apiKey) {
     return { ok: false, message: 'مفتاح RunningHub غير مُدخل' };
   }
 
   try {
+    const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
     const res = await fetch(`${baseUrl}/task/openapi/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey, taskId: 'archflow-ping-check' }),
+      signal: AbortSignal.timeout(10000),
     });
 
     if (res.status === 401 || res.status === 403) {

@@ -9,6 +9,7 @@ export function AppShell() {
   const view = useWorkflowStore((s) => s.view);
   const setTheme = useWorkflowStore((s) => s.setTheme);
   const hydrateSharedItems = useWorkflowStore((s) => s.hydrateSharedItems);
+  const hydrateWorkspace = useWorkflowStore((s) => s.hydrateWorkspace);
   const hydrateApiSettings = useWorkflowStore((s) => s.hydrateApiSettings);
   const fetchConfiguredProviders = useWorkflowStore(
     (s) => s.fetchConfiguredProviders
@@ -23,10 +24,17 @@ export function AppShell() {
     } catch {
       // ignore storage errors
     }
+    hydrateWorkspace();
     hydrateSharedItems();
     hydrateApiSettings();
     fetchConfiguredProviders();
-  }, [setTheme, hydrateSharedItems, hydrateApiSettings, fetchConfiguredProviders]);
+  }, [
+    setTheme,
+    hydrateWorkspace,
+    hydrateSharedItems,
+    hydrateApiSettings,
+    fetchConfiguredProviders,
+  ]);
 
   return view === 'home' ? <HomeDashboard /> : <WorkflowCanvas />;
 }

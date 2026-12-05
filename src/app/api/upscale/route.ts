@@ -5,6 +5,8 @@ import {
   runRunningHubWorkflow,
 } from '@/lib/server/providers';
 
+export const maxDuration = 120;
+
 interface UpscaleRequestBody {
   imageUrl?: string;
   provider?: ExecutionProvider;
@@ -65,13 +67,13 @@ export async function POST(request: Request) {
       });
     }
 
-    if (!/^https?:\/\//i.test(imageUrl)) {
+    if (!/^https?:\/\//i.test(imageUrl) && !imageUrl.startsWith('data:image/')) {
       return NextResponse.json(
         {
           ok: false,
           provider: requestedProvider,
           error:
-            'Cloud upscalers require a public http(s) image URL (local blob/relative renders require Mock mode)',
+            'Cloud upscalers require an http(s) URL or uploaded image data URL (relative mock renders require Mock mode)',
         },
         { status: 400 }
       );

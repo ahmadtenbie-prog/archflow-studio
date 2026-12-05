@@ -7,6 +7,8 @@ import {
   runRunningHubWorkflow,
 } from '@/lib/server/providers';
 
+export const maxDuration = 120;
+
 interface GenerateRequestBody {
   prompt?: string;
   provider?: ExecutionProvider;
@@ -23,9 +25,10 @@ export async function POST(request: Request) {
     const requestedProvider: ExecutionProvider = body.provider ?? 'mock';
     const model = body.model ?? 'Flux Pro';
     const aspectRatio: AspectRatio = body.aspectRatio ?? '16:9';
+    const rawRef = body.referenceImageUrl?.trim() ?? '';
     const refUrl =
-      body.referenceImageUrl && /^https?:\/\//i.test(body.referenceImageUrl)
-        ? body.referenceImageUrl
+      rawRef && (/^https?:\/\//i.test(rawRef) || rawRef.startsWith('data:image/'))
+        ? rawRef
         : undefined;
 
     if (!prompt && !refUrl) {

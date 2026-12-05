@@ -172,6 +172,9 @@ function CanvasInner() {
       tag === 'INPUT' ||
       tag === 'TEXTAREA' ||
       tag === 'SELECT' ||
+      tag === 'BUTTON' ||
+      tag === 'A' ||
+      el?.getAttribute?.('role') === 'button' ||
       Boolean(el?.isContentEditable)
     );
   };
@@ -464,7 +467,8 @@ function CanvasInner() {
             selectionOnDrag={interactionMode === 'select'}
             panOnDrag={interactionMode === 'pan' ? true : [1, 2]}
             panOnScroll
-            panActivationKeyCode="Space"
+            panActivationKeyCode={null}
+            zoomOnDoubleClick={false}
             selectionMode={SelectionMode.Partial}
             multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
             onNodesChange={onNodesChange}

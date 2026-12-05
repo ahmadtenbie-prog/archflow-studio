@@ -5,7 +5,7 @@ export interface CompressedImageResult {
   sizeLabel: string;
 }
 
-const MAX_DIMENSION = 1536;
+const MAX_DIMENSION = 1280;
 
 export async function compressImageToObjectUrl(file: File): Promise<CompressedImageResult> {
   const sourceUrl = URL.createObjectURL(file);
@@ -45,25 +45,15 @@ export async function compressImageToObjectUrl(file: File): Promise<CompressedIm
     ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
     const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-    const quality = outputType === 'image/jpeg' ? 0.88 : undefined;
+    const quality = outputType === 'image/jpeg' ? 0.85 : undefined;
+    const dataUrl = canvas.toDataURL(outputType, quality);
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error('Canvas compression failed'));
-        },
-        outputType,
-        quality
-      );
-    });
-
-    const compressedUrl = URL.createObjectURL(blob);
-    const kb = Math.round(blob.size / 1024);
+    const approxBytes = Math.round((dataUrl.length * 3) / 4);
+    const kb = Math.max(1, Math.round(approxBytes / 1024));
     const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
 
     return {
-      objectUrl: compressedUrl,
+      objectUrl: dataUrl,
       width: targetWidth,
       height: targetHeight,
       sizeLabel,
