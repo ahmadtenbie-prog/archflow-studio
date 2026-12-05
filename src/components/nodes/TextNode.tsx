@@ -72,7 +72,7 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
       title={data.label || 'Text Prompt'}
       icon={<FileText className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="min-w-[330px]"
+      widthClass="w-[320px]"
       accentDotColor={PORT_COLORS.text}
     >
       {/* Preset Prompts Quick-Selector */}

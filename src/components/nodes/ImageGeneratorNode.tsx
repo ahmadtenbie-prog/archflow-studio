@@ -82,7 +82,7 @@ export function ImageGeneratorNode({
       title={data.label || 'Image Generator'}
       icon={<Cpu className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="min-w-[330px]"
+      widthClass="w-[380px]"
       accentDotColor={PORT_COLORS.image}
     >
       {/* Provider Selector */}

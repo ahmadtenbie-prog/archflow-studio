@@ -11,7 +11,6 @@ import React, {
 import {
   Background,
   BackgroundVariant,
-  Controls,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -27,8 +26,13 @@ import {
   CheckCircle2,
   Hand,
   Info,
+  LayoutGrid,
+  Map as MapIcon,
   Maximize,
   MousePointer2,
+  Plus,
+  Redo2,
+  Undo2,
 } from 'lucide-react';
 import { HANDLE_TYPE_REGISTRY, PORT_COLORS } from '@/lib/constants';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
@@ -88,12 +92,16 @@ function CanvasInner() {
   const fetchConfiguredProviders = useWorkflowStore(
     (s) => s.fetchConfiguredProviders
   );
+  const theme = useWorkflowStore((s) => s.theme);
+  const pastCount = useWorkflowStore((s) => s.past.length);
+  const futureCount = useWorkflowStore((s) => s.future.length);
   const showToast = useWorkflowStore((s) => s.showToast);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const toast = useWorkflowStore((s) => s.toast);
 
   const { screenToFlowPosition, fitView } = useReactFlow();
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const addMenuRef = useRef<HTMLDivElement>(null);
 
   const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [spotlightPosition, setSpotlightPosition] = useState<XYPosition>({
@@ -109,10 +117,86 @@ function CanvasInner() {
   const [shareOpen, setShareOpen] = useState(false);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [showMiniMap, setShowMiniMap] = useState(false);
   const isAdmin = useAuthStore((s) => s.isAdmin);
   const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>(
     'select'
   );
+
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!addMenuRef.current?.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [addMenuOpen]);
+
+  const handleAutoLayout = useCallback(() => {
+    const currentNodes = useWorkflowStore.getState().nodes;
+    const currentEdges = useWorkflowStore.getState().edges;
+    const flowNodes = currentNodes.filter((n) => n.type !== 'groupNode');
+    if (flowNodes.length === 0) return;
+
+    pushHistory();
+
+    const depthMap = new Map<string, number>();
+    const visiting = new Set<string>();
+
+    const getDepth = (id: string): number => {
+      if (depthMap.has(id)) return depthMap.get(id)!;
+      if (visiting.has(id)) return 0;
+      visiting.add(id);
+
+      const incoming = currentEdges.filter((e) => e.target === id);
+      let maxParent = -1;
+      for (const edge of incoming) {
+        if (flowNodes.some((n) => n.id === edge.source)) {
+          maxParent = Math.max(maxParent, getDepth(edge.source));
+        }
+      }
+      const d = maxParent + 1;
+      depthMap.set(id, d);
+      visiting.delete(id);
+      return d;
+    };
+
+    flowNodes.forEach((n) => getDepth(n.id));
+
+    const columns = new Map<number, typeof flowNodes>();
+    for (const n of flowNodes) {
+      const d = depthMap.get(n.id) ?? 0;
+      const col = columns.get(d) ?? [];
+      col.push(n);
+      columns.set(d, col);
+    }
+
+    const posMap = new Map<string, XYPosition>();
+    for (const [colIdx, colNodes] of columns.entries()) {
+      colNodes.sort((a, b) => a.position.y - b.position.y);
+      colNodes.forEach((n, rowIdx) => {
+        posMap.set(n.id, {
+          x: colIdx * 460,
+          y: colNodes.length === 1 ? 120 : 40 + rowIdx * 420,
+        });
+      });
+    }
+
+    useWorkflowStore.setState({
+      nodes: currentNodes.map((n) => {
+        const nextPos = posMap.get(n.id);
+        return nextPos ? { ...n, position: nextPos } : n;
+      }),
+    });
+
+    requestAnimationFrame(() => {
+      fitView({ padding: 0.2, maxZoom: 1, duration: 300 });
+    });
+    showToast('تم ترتيب العُقد تلقائياً', 'success');
+  }, [pushHistory, fitView, showToast]);
 
   const dragStartRef = useRef<OnConnectStartParams | null>(null);
 
@@ -444,14 +528,18 @@ function CanvasInner() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[var(--af-canvas-bg)] overflow-hidden transition-colors duration-150">
+    <div
+      className={`flex flex-col h-screen w-screen overflow-hidden transition-colors duration-150 ${
+        theme === 'dark' ? 'bg-[#141416]' : 'bg-[#F5F5F7]'
+      }`}
+    >
       <TopNavBar
-        onOpenSpotlight={openSpotlightAtCenter}
         onOpenGroupModal={() => setGroupModalOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenShare={() => setShareOpen(true)}
         onOpenApiSettings={() => setApiSettingsOpen(true)}
         onOpenRedeem={() => setRedeemOpen(true)}
+        onAutoLayout={handleAutoLayout}
       />
 
       <div
@@ -459,8 +547,8 @@ function CanvasInner() {
         onDoubleClick={handlePaneDoubleClick}
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleCanvasDrop}
-        style={{ width: '100%', height: 'calc(100vh - 3.5rem)' }}
-        className="relative flex-1 min-h-0 w-full h-[calc(100vh-3.5rem)]"
+        style={{ width: '100%', height: 'calc(100vh - 3.25rem)' }}
+        className="relative flex-1 min-h-0 w-full h-[calc(100vh-3.25rem)]"
       >
         {isClient && (
           <ReactFlow
@@ -526,39 +614,41 @@ function CanvasInner() {
             isValidConnection={isValidConnection}
             deleteKeyCode={isStructureLocked ? null : ['Backspace', 'Delete']}
             fitView
-            fitViewOptions={{ padding: 0.16 }}
+            fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             onInit={(instance) => {
               requestAnimationFrame(() => {
-                instance.fitView({ padding: 0.16 });
+                instance.fitView({ padding: 0.2, maxZoom: 1 });
               });
             }}
             minZoom={0.2}
             maxZoom={2}
             proOptions={{ hideAttribution: true }}
             style={{ width: '100%', height: '100%' }}
-            className="bg-[var(--af-canvas-bg)]"
+            className={theme === 'dark' ? 'bg-[#141416]' : 'bg-[#F5F5F7]'}
           >
             <Background
               variant={BackgroundVariant.Dots}
-              gap={24}
-              size={1.4}
-              color="var(--af-dot-color)"
+              gap={20}
+              size={1.2}
+              color={
+                theme === 'dark' ? 'rgba(255,255,255,0.14)' : '#D4D4D8'
+              }
             />
 
-            <Controls position="bottom-left" showInteractive={false} />
-
-            <MiniMap
-              position="bottom-right"
-              pannable
-              zoomable
-              nodeColor={(n) => {
-                if (n.type === 'stickyNoteNode') return '#fcd34d';
-                if (n.type === 'textNode' || n.type === 'promptEnhancerNode')
-                  return PORT_COLORS.text;
-                return PORT_COLORS.image;
-              }}
-              maskColor="var(--af-minimap-mask)"
-            />
+            {showMiniMap && (
+              <MiniMap
+                position="bottom-right"
+                pannable
+                zoomable
+                nodeColor={(n) => {
+                  if (n.type === 'stickyNoteNode') return '#fcd34d';
+                  if (n.type === 'textNode' || n.type === 'promptEnhancerNode')
+                    return PORT_COLORS.text;
+                  return PORT_COLORS.image;
+                }}
+                maskColor="var(--af-minimap-mask)"
+              />
+            )}
           </ReactFlow>
         )}
 
@@ -569,128 +659,182 @@ function CanvasInner() {
             .map((n) => n.id);
           if (selectedMemberIds.length < 2 || isStructureLocked) return null;
           return (
-            <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-accent)]/50 shadow-2xl backdrop-blur-md text-xs">
+            <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--af-surface)] border border-[var(--af-accent)]/50 shadow-2xl backdrop-blur-md text-xs">
               <span className="font-semibold text-[var(--af-text)] px-1">
-                {selectedMemberIds.length} selected
+                {selectedMemberIds.length} محدد
               </span>
               <span className="h-3.5 w-px bg-[var(--af-border)]" />
               <button
                 type="button"
                 onClick={() => setGroupModalOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] font-semibold transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded-full bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] font-semibold transition-colors cursor-pointer"
               >
-                Create Group
+                تجميع
               </button>
               <button
                 type="button"
                 onClick={() => duplicateBranch(selectedMemberIds)}
-                className="px-2.5 py-1 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] border border-[var(--af-border)] text-[var(--af-text)] font-medium transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded-full bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] border border-[var(--af-border)] text-[var(--af-text)] font-medium transition-colors cursor-pointer"
               >
-                Duplicate Branch
+                تكرار الفرع
               </button>
             </div>
           );
         })()}
 
-        {/* Bottom Floating Control Bar: Port Legend, Quick-Add Pills & Fit View */}
-        <div className="pointer-events-auto absolute bottom-4 left-16 z-20 hidden sm:flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] backdrop-blur-md text-[11px] text-[var(--af-text-muted)] shadow-xl">
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: PORT_COLORS.text }}
-            />
-            Text
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: PORT_COLORS.image }}
-            />
-            Image
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: PORT_COLORS.video }}
-            />
-            Video
-          </span>
+        {/* Capsule 1: Vertical Floating Tool Bar (Left Center) */}
+        <div
+          ref={addMenuRef}
+          className="pointer-events-auto absolute left-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 rounded-full bg-white/95 dark:bg-[#18181B]/95 border border-zinc-200 dark:border-white/10 p-1.5 shadow-2xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => setInteractionMode('select')}
+            title="أداة التحديد (Select)"
+            aria-label="أداة التحديد"
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              interactionMode === 'select'
+                ? 'bg-[#F97316] text-[#111214]'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10'
+            }`}
+          >
+            <MousePointer2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setInteractionMode('pan')}
+            title="أداة اليد والتحريك (Pan)"
+            aria-label="أداة التحريك"
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              interactionMode === 'pan'
+                ? 'bg-[#F97316] text-[#111214]'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10'
+            }`}
+          >
+            <Hand className="w-4 h-4" />
+          </button>
+
           {!isStructureLocked && (
             <>
-              <span className="h-3 w-px bg-[var(--af-border)]" />
-              <div className="hidden lg:flex items-center gap-1">
+              <span className="w-5 h-px bg-zinc-200 dark:bg-white/10 my-0.5" />
+              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => addNode('textNode', getViewportCenterFlow())}
-                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+                  onClick={() => setAddMenuOpen((v) => !v)}
+                  title="إضافة عقدة جديدة"
+                  aria-label="إضافة عقدة جديدة"
+                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                    addMenuOpen
+                      ? 'bg-[#F97316]/20 text-[#F97316]'
+                      : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10'
+                  }`}
                 >
-                  + Text
+                  <Plus className="w-4 h-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => addNode('listNode', getViewportCenterFlow())}
-                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
-                >
-                  + List
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addNode('imageGeneratorNode', getViewportCenterFlow())
-                  }
-                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
-                >
-                  + Generate
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addNode('imageUpscalerNode', getViewportCenterFlow())
-                  }
-                  className="px-2 py-0.5 rounded-md bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] border border-[var(--af-border)] text-[10px] font-medium text-[var(--af-text)] transition-colors cursor-pointer"
-                >
-                  + Upscale
-                </button>
+
+                {addMenuOpen && (
+                  <div
+                    dir="rtl"
+                    className="absolute left-full top-1/2 -translate-y-1/2 ml-3 w-48 rounded-xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-white/10 shadow-2xl p-1.5 z-50 space-y-0.5"
+                  >
+                    {(
+                      [
+                        { type: 'textNode', label: 'نص (Prompt)' },
+                        { type: 'promptEnhancerNode', label: 'تحسين برومبت' },
+                        { type: 'imageGeneratorNode', label: 'توليد صورة' },
+                        { type: 'imageUpscalerNode', label: 'تكبير 4K' },
+                        { type: 'mediaUploadNode', label: 'رفع صورة مرجعية' },
+                        { type: 'previewCompareNode', label: 'مقارنة قبل / بعد' },
+                      ] as { type: CustomNodeType; label: string }[]
+                    ).map((item) => (
+                      <button
+                        key={item.type}
+                        type="button"
+                        onClick={() => {
+                          addNode(item.type, getViewportCenterFlow());
+                          setAddMenuOpen(false);
+                        }}
+                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        + {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
           )}
-          <span className="h-3 w-px bg-[var(--af-border)]" />
-          <div className="flex items-center rounded-md bg-[var(--af-surface-2)] border border-[var(--af-border)] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setInteractionMode('select')}
-              title="Box Select Mode (Left-drag to select, Right/Middle-drag to pan)"
-              className={`flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
-                interactionMode === 'select'
-                  ? 'bg-[var(--af-accent)] text-[var(--af-accent-contrast)]'
-                  : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
-              }`}
-            >
-              <MousePointer2 className="w-3 h-3" />
-              <span>Select</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setInteractionMode('pan')}
-              title="Hand Pan Mode (Left-drag to pan)"
-              className={`flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
-                interactionMode === 'pan'
-                  ? 'bg-[var(--af-accent)] text-[var(--af-accent-contrast)]'
-                  : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
-              }`}
-            >
-              <Hand className="w-3 h-3" />
-              <span>Pan</span>
-            </button>
-          </div>
-          <span className="h-3 w-px bg-[var(--af-border)]" />
+        </div>
+
+        {/* Capsule 2: Compact Bottom Control Capsule (Bottom Left) */}
+        <div className="pointer-events-auto absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-full bg-white/95 dark:bg-[#18181B]/95 border border-zinc-200 dark:border-white/10 px-2 py-1 shadow-2xl backdrop-blur-md text-xs">
           <button
             type="button"
-            onClick={() => fitView({ padding: 0.16, duration: 300 })}
-            className="flex items-center gap-1 text-[var(--af-text)] hover:text-[var(--af-accent)] transition-colors cursor-pointer font-medium"
+            disabled={pastCount === 0}
+            onClick={undo}
+            title="تراجع (Ctrl+Z)"
+            aria-label="تراجع"
+            className={`p-1.5 rounded-full transition-colors ${
+              pastCount === 0
+                ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 cursor-pointer'
+            }`}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            disabled={futureCount === 0}
+            onClick={redo}
+            title="إعادة (Ctrl+Y)"
+            aria-label="إعادة"
+            className={`p-1.5 rounded-full transition-colors ${
+              futureCount === 0
+                ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 cursor-pointer'
+            }`}
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="w-px h-3.5 bg-zinc-200 dark:bg-white/10 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={() =>
+              fitView({ padding: 0.2, maxZoom: 1, duration: 300 })
+            }
+            title="ملاءمة العرض (Fit View)"
+            className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Maximize className="w-3 h-3" />
             <span>Fit View</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAutoLayout}
+            title="ترتيب تلقائي"
+            aria-label="ترتيب تلقائي"
+            className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMiniMap((v) => !v)}
+            title="إظهار / إخفاء الخريطة المصغرة"
+            aria-label="إظهار أو إخفاء الخريطة المصغرة"
+            className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+              showMiniMap
+                ? 'bg-[#F97316]/20 text-[#F97316]'
+                : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" />
           </button>
         </div>
 

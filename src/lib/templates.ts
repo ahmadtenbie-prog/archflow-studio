@@ -41,7 +41,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-int-1',
         type: 'textNode',
-        position: { x: 40, y: 200 },
+        position: { x: 0, y: 120 },
         data: {
           label: 'Text Prompt',
           text: ARCHITECTURAL_PRESETS[0].prompt,
@@ -51,7 +51,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-int-2',
         type: 'promptEnhancerNode',
-        position: { x: 420, y: 200 },
+        position: { x: 460, y: 120 },
         data: {
           label: 'Prompt Enhancer',
           provider: 'mock',
@@ -66,7 +66,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-int-3',
         type: 'imageGeneratorNode',
-        position: { x: 780, y: 170 },
+        position: { x: 920, y: 120 },
         data: {
           label: 'Image Generator',
           provider: 'mock',
@@ -82,7 +82,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-int-4',
         type: 'imageUpscalerNode',
-        position: { x: 1170, y: 170 },
+        position: { x: 1380, y: 120 },
         data: {
           label: 'Image Upscaler',
           provider: 'mock',
@@ -136,7 +136,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-sk-1',
         type: 'mediaUploadNode',
-        position: { x: 40, y: 80 },
+        position: { x: 0, y: 40 },
         data: {
           label: 'Sketch / Massing',
           imageUrl: '/renders/villa-base.jpg',
@@ -148,7 +148,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-sk-2',
         type: 'textNode',
-        position: { x: 40, y: 340 },
+        position: { x: 0, y: 440 },
         data: {
           label: 'Style Prompt',
           text: ARCHITECTURAL_PRESETS[3].prompt,
@@ -158,7 +158,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-sk-3',
         type: 'imageGeneratorNode',
-        position: { x: 440, y: 180 },
+        position: { x: 460, y: 120 },
         data: {
           label: 'Image Generator',
           provider: 'mock',
@@ -174,7 +174,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-sk-4',
         type: 'previewCompareNode',
-        position: { x: 840, y: 180 },
+        position: { x: 920, y: 120 },
         data: {
           label: 'Before / After Showcase',
         },
@@ -229,7 +229,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-ls-1',
         type: 'listNode',
-        position: { x: 40, y: 180 },
+        position: { x: 0, y: 120 },
         data: {
           label: 'Material Variants',
           activeIndex: 0,
@@ -244,7 +244,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-ls-2',
         type: 'imageGeneratorNode',
-        position: { x: 440, y: 180 },
+        position: { x: 460, y: 120 },
         data: {
           label: 'Image Generator',
           provider: 'mock',
@@ -260,7 +260,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
       {
         id: 't-ls-3',
         type: 'imageUpscalerNode',
-        position: { x: 840, y: 180 },
+        position: { x: 920, y: 120 },
         data: {
           label: 'Image Upscaler',
           provider: 'mock',

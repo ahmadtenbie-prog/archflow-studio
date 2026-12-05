@@ -49,7 +49,7 @@ export function PreviewCompareNode({
       title={data.label || 'Preview Compare'}
       icon={<Columns2 className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="min-w-[380px]"
+      widthClass="w-[380px]"
       accentDotColor={PORT_COLORS.image}
     >
       {/* Interactive Before / After Split Viewport */}

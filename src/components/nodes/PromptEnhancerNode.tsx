@@ -33,7 +33,7 @@ export function PromptEnhancerNode({
       title={data.label || 'Prompt Enhancer'}
       icon={<Wand2 className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="min-w-[310px]"
+      widthClass="w-[320px]"
       accentDotColor={PORT_COLORS.text}
     >
       {/* Provider & Model */}

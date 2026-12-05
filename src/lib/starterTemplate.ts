@@ -7,7 +7,7 @@ export const INITIAL_NODES: AppNode[] = [
   {
     id: 'sticky-1',
     type: 'stickyNoteNode',
-    position: { x: 40, y: 40 },
+    position: { x: 0, y: 20 },
     data: {
       label: 'Quick Start Guide',
       content:
@@ -17,7 +17,7 @@ export const INITIAL_NODES: AppNode[] = [
   {
     id: 'text-1',
     type: 'textNode',
-    position: { x: 40, y: 270 },
+    position: { x: 0, y: 240 },
     data: {
       label: 'Text Prompt',
       text: ARCHITECTURAL_PRESETS[1].prompt,
@@ -27,7 +27,7 @@ export const INITIAL_NODES: AppNode[] = [
   {
     id: 'gen-1',
     type: 'imageGeneratorNode',
-    position: { x: 430, y: 220 },
+    position: { x: 460, y: 120 },
     data: {
       label: 'Image Generator',
       provider: 'mock',
@@ -42,7 +42,7 @@ export const INITIAL_NODES: AppNode[] = [
   {
     id: 'upscale-1',
     type: 'imageUpscalerNode',
-    position: { x: 840, y: 220 },
+    position: { x: 920, y: 120 },
     data: {
       label: 'Image Upscaler',
       provider: 'mock',
@@ -57,7 +57,7 @@ export const INITIAL_NODES: AppNode[] = [
   {
     id: 'compare-1',
     type: 'previewCompareNode',
-    position: { x: 1230, y: 190 },
+    position: { x: 1380, y: 120 },
     data: {
       label: 'Preview Compare',
     },

@@ -21,7 +21,7 @@ export function NodeShell({
   title,
   icon,
   selected,
-  widthClass = 'min-w-[300px]',
+  widthClass = 'w-[320px]',
   accentDotColor = '#F97316',
   children,
 }: NodeShellProps) {
@@ -30,7 +30,7 @@ export function NodeShell({
 
   return (
     <div
-      className={`relative w-full h-full ${widthClass} rounded-xl bg-[var(--af-surface)] border transition-all duration-150 shadow-xl flex flex-col ${
+      className={`group/node relative h-full ${widthClass} rounded-xl bg-[var(--af-surface)] border transition-all duration-150 shadow-xl flex flex-col ${
         selected
           ? 'border-[var(--af-accent)] ring-2 ring-[var(--af-accent)]/30'
           : 'border-[var(--af-border)] hover:border-[var(--af-border-strong)]'
@@ -38,26 +38,27 @@ export function NodeShell({
     >
       <NodeResizer
         isVisible={Boolean(selected) && !isStructureLocked}
-        minWidth={260}
+        minWidth={300}
         minHeight={160}
         lineStyle={{ borderColor: 'var(--af-accent)' }}
         handleStyle={{
-          width: 9,
-          height: 9,
+          width: 8,
+          height: 8,
           borderRadius: 3,
           backgroundColor: 'var(--af-accent)',
           border: '1.5px solid var(--af-surface)',
         }}
       />
-      {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] rounded-t-xl">
-        <div className="flex items-center gap-2 min-w-0">
+
+      {/* Calm External Header Above Top Edge */}
+      <div className="absolute -top-6 left-0 right-0 flex items-center justify-between gap-2 px-0.5 pointer-events-none">
+        <div className="flex items-center gap-1.5 min-w-0">
           <span
             className="w-2 h-2 rounded-full shrink-0"
             style={{ backgroundColor: accentDotColor }}
           />
-          <span className="text-[var(--af-text-muted)] shrink-0">{icon}</span>
-          <span className="text-xs font-semibold tracking-wide text-[var(--af-text)] truncate">
+          <span className="text-zinc-400 shrink-0">{icon}</span>
+          <span className="text-xs font-medium text-zinc-400 truncate">
             {title}
           </span>
         </div>
@@ -69,16 +70,18 @@ export function NodeShell({
               e.stopPropagation();
               deleteNode(id);
             }}
-            title="Delete node"
-            className="nodrag p-1 rounded-md text-[var(--af-text-subtle)] hover:text-red-500 hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
+            title="حذف العقدة"
+            className="nodrag pointer-events-auto opacity-0 group-hover/node:opacity-100 focus:opacity-100 p-1 rounded-md text-zinc-400 hover:text-red-500 hover:bg-[var(--af-surface)] transition-all cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3 h-3" />
           </button>
         )}
       </div>
 
       {/* Body */}
-      <div className="p-3.5 space-y-3 flex-1 flex flex-col min-h-0">{children}</div>
+      <div className="p-3.5 space-y-2.5 flex-1 flex flex-col min-h-0 min-w-0">
+        {children}
+      </div>
     </div>
   );
 }
@@ -101,42 +104,42 @@ export function NodeRunButton({
   const isRunning = status === 'running';
 
   return (
-    <div className="space-y-1.5">
-      <button
-        type="button"
-        disabled={isRunning}
-        onClick={(e) => {
-          e.stopPropagation();
-          onRun();
-        }}
-        className={`nodrag w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-          isRunning
-            ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] border border-[var(--af-accent)]/40 cursor-not-allowed'
-            : 'bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] active:scale-[0.99] text-[var(--af-accent-contrast)] shadow-lg shadow-orange-500/15'
-        }`}
-      >
-        <span className="flex items-center gap-1.5">
+    <div className="space-y-1.5 pt-1">
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          disabled={isRunning}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRun();
+          }}
+          className={`nodrag inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            isRunning
+              ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] border border-[var(--af-accent)]/40 cursor-not-allowed'
+              : 'bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] active:scale-[0.98] text-[var(--af-accent-contrast)] shadow-md shadow-orange-500/15'
+          }`}
+        >
           {isRunning ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <Play className="w-3 h-3 fill-current" />
           )}
-          <span>{isRunning ? 'Executing...' : label}</span>
-        </span>
-        <span
-          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-            isRunning
-              ? 'bg-[var(--af-accent)]/20 text-[var(--af-accent)]'
-              : 'bg-black/15 text-[var(--af-accent-contrast)]'
-          }`}
-        >
-          {creditCost} {creditCost === 1 ? 'Credit' : 'Credits'}
-        </span>
-      </button>
+          <span>{isRunning ? 'جاري التنفيذ...' : label}</span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums ${
+              isRunning
+                ? 'bg-[var(--af-accent)]/20 text-[var(--af-accent)]'
+                : 'bg-black/15 text-[var(--af-accent-contrast)]'
+            }`}
+          >
+            {creditCost}
+          </span>
+        </button>
+      </div>
 
       {/* Progress Bar */}
       {(isRunning || (status === 'completed' && progress > 0)) && (
-        <div className="w-full h-1.5 bg-[var(--af-surface-2)] rounded-full overflow-hidden">
+        <div className="w-full h-1 bg-[var(--af-surface-2)] rounded-full overflow-hidden">
           <div
             className={`h-full transition-all duration-75 rounded-full ${
               status === 'completed' ? 'bg-emerald-500' : 'bg-[var(--af-accent)]'

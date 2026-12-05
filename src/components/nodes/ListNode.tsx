@@ -40,7 +40,7 @@ export function ListNode({ id, data, selected }: NodeProps<ListFlowNode>) {
       title={data.label || 'List Node'}
       icon={<List className="w-3.5 h-3.5" />}
       selected={selected}
-      widthClass="min-w-[330px]"
+      widthClass="w-[320px]"
       accentDotColor={PORT_COLORS.text}
     >
       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
