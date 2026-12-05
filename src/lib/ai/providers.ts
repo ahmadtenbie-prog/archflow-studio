@@ -1,0 +1,145 @@
+export type AllowedPromptModelKey =
+  | 'gpt-4o-mini'
+  | 'gpt-4o'
+  | 'claude-3.5-sonnet';
+
+export const PROMPT_MODEL_ALLOWLIST: Record<AllowedPromptModelKey, string> = {
+  'gpt-4o-mini': 'openai/gpt-4o-mini',
+  'gpt-4o': 'openai/gpt-4o',
+  'claude-3.5-sonnet': 'anthropic/claude-3.5-sonnet',
+};
+
+export function resolveAllowedPromptModel(raw?: string): {
+  key: AllowedPromptModelKey;
+  openRouterModel: string;
+  credits: number;
+} {
+  const clean = (raw ?? '').trim().toLowerCase();
+  if (clean === 'gpt-4o' || clean === 'openai/gpt-4o') {
+    return {
+      key: 'gpt-4o',
+      openRouterModel: PROMPT_MODEL_ALLOWLIST['gpt-4o'],
+      credits: 2,
+    };
+  }
+  if (
+    clean === 'claude-3.5-sonnet' ||
+    clean === 'anthropic/claude-3.5-sonnet'
+  ) {
+    return {
+      key: 'claude-3.5-sonnet',
+      openRouterModel: PROMPT_MODEL_ALLOWLIST['claude-3.5-sonnet'],
+      credits: 2,
+    };
+  }
+  return {
+    key: 'gpt-4o-mini',
+    openRouterModel: PROMPT_MODEL_ALLOWLIST['gpt-4o-mini'],
+    credits: 1,
+  };
+}
+
+export interface EnhancePromptParams {
+  textPrompt?: string;
+  baseImageUrl?: string;
+  referenceImageUrl?: string;
+  model?: string;
+}
+
+type OpenRouterContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+const ARCHITECTURAL_SYSTEM_PROMPT = `You are a senior architectural visualization director and prompt engineer.
+Your task is to synthesize a single, cohesive, photorealistic English architectural rendering prompt from the provided inputs:
+1. If a Base Image (student's project / sketch / 3D massing) is provided: strictly preserve its exact architectural massing, building geometry, camera perspective, proportions, openings, and structural layout.
+2. If a Style Reference Image is provided: extract ONLY its lighting direction, time of day, material palette, textures, color grading, atmosphere, and photographic lens feel — NEVER copy the reference building's geometry or layout.
+3. If Student Notes / Text Prompt are provided (in Arabic or English): integrate all requested materials, environment, and modifications accurately.
+
+Output rules (STRICT):
+- Output ONLY ONE clean, direct English prompt ready for photorealistic architectural image generation.
+- Do NOT include introductions, explanations, labels, quotation marks, markdown, or bullet points.`;
+
+export async function enhanceArchitecturalPrompt(
+  params: EnhancePromptParams
+): Promise<{ enhancedText: string; openRouterModel: string; credits: number }> {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error('OPENROUTER_API_KEY is not configured on the server');
+  }
+
+  const { openRouterModel, credits } = resolveAllowedPromptModel(params.model);
+  const contentParts: OpenRouterContentPart[] = [];
+
+  if (params.baseImageUrl) {
+    contentParts.push({
+      type: 'text',
+      text: 'Base Image — Student Project (preserve exact geometry, massing, and camera perspective):',
+    });
+    contentParts.push({
+      type: 'image_url',
+      image_url: { url: params.baseImageUrl },
+    });
+  }
+
+  if (params.referenceImageUrl) {
+    contentParts.push({
+      type: 'text',
+      text: 'Style Reference Image — Visual Mood (extract lighting, materials, color palette, and atmosphere ONLY; do not copy building shape):',
+    });
+    contentParts.push({
+      type: 'image_url',
+      image_url: { url: params.referenceImageUrl },
+    });
+  }
+
+  if (params.textPrompt?.trim()) {
+    contentParts.push({
+      type: 'text',
+      text: `Student Notes & Modifications: ${params.textPrompt.trim()}`,
+    });
+  }
+
+  if (contentParts.length === 0) {
+    throw new Error('At least one input (text or image) is required');
+  }
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://archflow.studio',
+      'X-Title': 'ArchFlow Studio',
+    },
+    body: JSON.stringify({
+      model: openRouterModel,
+      messages: [
+        { role: 'system', content: ARCHITECTURAL_SYSTEM_PROMPT },
+        { role: 'user', content: contentParts },
+      ],
+      max_tokens: 320,
+      temperature: 0.6,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `OpenRouter API error (${res.status}): ${errText.slice(0, 160) || res.statusText}`
+    );
+  }
+
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+
+  const rawText = json.choices?.[0]?.message?.content?.trim();
+  if (!rawText) {
+    throw new Error('OpenRouter returned an empty prompt');
+  }
+
+  const enhancedText = rawText.replace(/^["']|["']$/g, '').trim();
+  return { enhancedText, openRouterModel, credits };
+}

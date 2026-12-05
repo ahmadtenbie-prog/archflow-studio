@@ -24,6 +24,8 @@ export interface PromptEnhancerNodeData extends Record<string, unknown> {
   label: string;
   provider: PromptProvider;
   model: string;
+  baseImageUrl?: string | null;
+  referenceImageUrl?: string | null;
   enhancedText: string;
   status: NodeStatus;
   progress: number;
