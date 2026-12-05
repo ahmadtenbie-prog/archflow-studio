@@ -1,28 +1,23 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
+  ArrowUpLeft,
+  ChevronDown,
   Coins,
-  FileText,
-  FolderKanban,
-  Home,
-  Image as ImageIcon,
+  FolderOpen,
   Layers,
-  LayoutTemplate,
   LogIn,
+  LogOut,
   Moon,
   Plug,
   Plus,
   Search,
-  Share2,
-  ShieldCheck,
   Sparkles,
   Sun,
   Ticket,
-  Workflow,
 } from 'lucide-react';
-import { SPACE_TEMPLATES } from '@/lib/templates';
+import { SPACE_TEMPLATES, type SpaceTemplate } from '@/lib/templates';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
 import { LightboxModal } from './LightboxModal';
@@ -32,28 +27,33 @@ import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
 import { RedeemCodeModal } from './RedeemCodeModal';
 
-type DashboardTab = 'home' | 'projects' | 'templates' | 'assets' | 'instructor';
+type DashboardTab = 'home' | 'templates' | 'instructor';
 
-const SHOWCASE_ASSETS = [
-  {
-    id: 'asset-1',
-    title: 'Desert Villa — 4K Golden Hour',
-    tag: 'Exterior • 4x Upscale',
-    url: '/renders/villa-upscaled.jpg',
+const TEMPLATE_ARABIC_COPY: Record<
+  string,
+  { title: string; subtitle: string; category: string }
+> = {
+  'modern-villa-4k': {
+    title: 'فيلا حديثة — 4K',
+    subtitle: 'سلسلة إظهار خارجي متكاملة مع تكبير 4x ومقارنة قبل وبعد.',
+    category: 'خارجي',
   },
-  {
-    id: 'asset-2',
-    title: 'Travertine Double-Height Living',
-    tag: 'Daylight Interior',
-    url: '/renders/daylight-interior.jpg',
+  'daylight-interior-refine': {
+    title: 'إضاءة داخلية نهارية',
+    subtitle: 'تحسين البرومبت بالذكاء الاصطناعي مع التوليد والتكبير.',
+    category: 'داخلي',
   },
-  {
-    id: 'asset-3',
-    title: 'Minimalist Concrete Villa — Draft',
-    tag: 'Concept Massing',
-    url: '/renders/villa-base.jpg',
+  'sketch-to-render-flow': {
+    title: 'تحويل السكتش لريندر',
+    subtitle: 'رفع كتلة أولية مع وصف معماري وإخراج واقعي متكامل.',
+    category: 'سكتش إلى ريندر',
   },
-];
+  'multi-style-list-study': {
+    title: 'دراسة بدائل متعددة',
+    subtitle: 'اختبار سريع لأربعة اتجاهات معمارية ومواد مختلفة.',
+    category: 'دراسة مواد',
+  },
+};
 
 export function HomeDashboard() {
   const [tab, setTab] = useState<DashboardTab>('home');
@@ -62,17 +62,16 @@ export function HomeDashboard() {
   const [shareOpen, setShareOpen] = useState(false);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   const authUser = useAuthStore((s) => s.user);
   const availableCredits = useAuthStore((s) => s.availableCredits);
   const isAdmin = useAuthStore((s) => s.isAdmin);
+  const signOut = useAuthStore((s) => s.signOut);
 
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
-  const studentName = useWorkflowStore((s) => s.studentName);
-  const setStudentName = useWorkflowStore((s) => s.setStudentName);
-  const credits = useWorkflowStore((s) => s.credits);
-  const maxCredits = useWorkflowStore((s) => s.maxCredits);
   const spaces = useWorkflowStore((s) => s.spaces);
   const activeSpaceId = useWorkflowStore((s) => s.activeSpaceId);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
@@ -81,43 +80,43 @@ export function HomeDashboard() {
   const createNewSpace = useWorkflowStore((s) => s.createNewSpace);
   const switchSpace = useWorkflowStore((s) => s.switchSpace);
   const loadTemplate = useWorkflowStore((s) => s.loadTemplate);
-  const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
-  const sharedItems = useWorkflowStore((s) => s.sharedItems);
-  const applySharedItem = useWorkflowStore((s) => s.useSharedItem);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!userMenuRef.current?.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [userMenuOpen]);
+
+  const displayName = authUser
+    ? authUser.fullName?.trim() || authUser.email.split('@')[0] || 'مبدع'
+    : 'زائر';
 
   const q = search.trim().toLowerCase();
 
-  const filteredTemplates = useMemo(
-    () =>
-      SPACE_TEMPLATES.filter(
-        (t) =>
-          !q ||
-          t.title.toLowerCase().includes(q) ||
-          t.subtitle.toLowerCase().includes(q) ||
-          t.category.toLowerCase().includes(q)
-      ),
-    [q]
-  );
+  const filteredTemplates = useMemo(() => {
+    return SPACE_TEMPLATES.filter((t) => {
+      if (!q) return true;
+      const ar = TEMPLATE_ARABIC_COPY[t.id];
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q) ||
+        (ar?.title.toLowerCase().includes(q) ?? false) ||
+        (ar?.subtitle.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [q]);
 
-  const filteredSpaces = useMemo(
-    () =>
-      spaces.filter((sp) => {
-        const name = sp.id === activeSpaceId ? projectTitle : sp.title;
-        return !q || name.toLowerCase().includes(q);
-      }),
-    [spaces, activeSpaceId, projectTitle, q]
-  );
-
-  const filteredAssets = useMemo(
-    () =>
-      SHOWCASE_ASSETS.filter(
-        (a) =>
-          !q ||
-          a.title.toLowerCase().includes(q) ||
-          a.tag.toLowerCase().includes(q)
-      ),
-    [q]
-  );
+  const filteredSpaces = useMemo(() => {
+    return spaces.filter((sp) => {
+      const name = sp.id === activeSpaceId ? projectTitle : sp.title;
+      return !q || name.toLowerCase().includes(q);
+    });
+  }, [spaces, activeSpaceId, projectTitle, q]);
 
   const handleNewProject = () => {
     createNewSpace();
@@ -129,403 +128,284 @@ export function HomeDashboard() {
     setView('canvas');
   };
 
-  const handleUseTemplate = (tpl: (typeof SPACE_TEMPLATES)[number]) => {
+  const handleOpenTemplate = (tpl: SpaceTemplate) => {
     loadTemplate(tpl);
     setView('canvas');
   };
 
-  const navItems: { id: DashboardTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
-    { id: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" /> },
-    { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-4 h-4" /> },
-    { id: 'assets', label: 'Assets', icon: <ImageIcon className="w-4 h-4" /> },
-    ...(isAdmin
-      ? [
-          {
-            id: 'instructor' as DashboardTab,
-            label: 'لوحة المدرب',
-            icon: <ShieldCheck className="w-4 h-4" />,
-          },
-        ]
-      : []),
-  ];
+  const formatUpdatedAt = (ts: number) => {
+    if (!ts) return 'تحديث أخير الآن';
+    try {
+      return new Date(ts).toLocaleDateString('ar-EG', {
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      return 'محدث';
+    }
+  };
 
   return (
-    <div className="flex h-screen w-screen bg-[var(--af-canvas-bg)] text-[var(--af-text)] overflow-hidden transition-colors">
-      {/* Left Sidebar */}
-      <aside className="hidden md:flex w-60 shrink-0 flex-col justify-between border-r border-[var(--af-border)] bg-[var(--af-surface)] p-4">
-        <div className="space-y-6">
-          {/* Brand / Student Profile */}
-          <div className="flex items-center gap-3 px-2">
-            <div className="w-9 h-9 rounded-xl bg-[var(--af-accent)] text-[var(--af-accent-contrast)] flex items-center justify-center font-bold shadow-lg shadow-orange-500/20 shrink-0">
-              <Layers className="w-4 h-4 stroke-[2.5]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <input
-                type="text"
-                dir="auto"
-                value={authUser ? authUser.fullName : studentName}
-                onChange={(e) => setStudentName(e.target.value)}
-                readOnly={Boolean(authUser)}
-                aria-label="Student name"
-                title={authUser ? authUser.email : 'Click to edit your name'}
-                className="w-full bg-transparent text-xs font-bold tracking-wide text-[var(--af-text)] focus:outline-none focus:underline truncate"
-              />
-              <div className="text-[11px] text-[var(--af-text-muted)] truncate">
-                {authUser ? authUser.email : 'ArchFlow Studio'}
-              </div>
-            </div>
-          </div>
-
-          {/* Nav Links */}
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--af-surface-2)] text-[var(--af-text)] border border-[var(--af-border)]'
-                      : 'text-[var(--af-text-muted)] hover:text-[var(--af-text)] hover:bg-[var(--af-surface-2)]/60 border border-transparent'
-                  }`}
-                >
-                  <span className={active ? 'text-[var(--af-accent)]' : ''}>
-                    {item.icon}
-                  </span>
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom Sidebar Card */}
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => setAuthOpen(true)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-[var(--af-accent)]/40 bg-[var(--af-accent)]/10 hover:bg-[var(--af-accent)]/20 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>{authUser ? 'حسابي / خروج' : 'تسجيل الدخول'}</span>
-          </button>
-
-          <div className="rounded-2xl bg-[var(--af-surface-2)] border border-[var(--af-border)] p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-[var(--af-text)]">Active Canvas</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--af-accent)]/15 text-[var(--af-accent)]">
-                Ready
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--af-text-muted)] truncate">
-              {projectTitle}
-            </p>
+    <div
+      dir="rtl"
+      className="min-h-screen h-screen w-screen overflow-y-auto arch-scroll bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors"
+    >
+      {/* أ) الشريط العلوي الرفيع */}
+      <header className="sticky top-0 z-30 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          {/* اليمين: شعار ArchFlow + التبويبات */}
+          <div className="flex items-center gap-6">
             <button
               type="button"
-              onClick={() => setView('canvas')}
-              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] text-xs font-bold transition-colors cursor-pointer"
+              onClick={() => setTab('home')}
+              className="flex items-center gap-2.5 cursor-pointer"
             >
-              <span>Open Canvas</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <div className="w-7 h-7 rounded-lg bg-orange-500 text-zinc-950 flex items-center justify-center">
+                <Layers className="w-4 h-4 stroke-[2.25]" />
+              </div>
+              <span className="text-sm font-bold tracking-tight">ArchFlow</span>
             </button>
-          </div>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--af-border)] bg-[var(--af-surface-2)] hover:border-[var(--af-border-strong)] text-xs font-medium text-[var(--af-text-muted)] hover:text-[var(--af-text)] transition-colors cursor-pointer"
-          >
-            <span>{theme === 'dark' ? 'Dark Mode' : 'Light Mode'}</span>
-            {theme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-            ) : (
-              <Moon className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-            )}
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Bar */}
-        <header className="h-16 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-6 flex items-center justify-between gap-4">
-          <h1 className="text-base font-bold text-[var(--af-text)] capitalize">
-            {tab === 'instructor' ? 'لوحة متابعة الطلاب' : tab}
-          </h1>
-
-          <div className="flex-1 max-w-md hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] focus-within:border-[var(--af-accent)] transition-colors">
-            <Search className="w-3.5 h-3.5 text-[var(--af-text-subtle)] shrink-0" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search projects, templates, renders..."
-              className="w-full bg-transparent text-xs text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setApiSettingsOpen(true)}
-                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-border)] bg-[var(--af-surface-2)] hover:border-[var(--af-accent)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer"
-                >
-                  <Plug className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-                  <span>ربط الـ API</span>
-                </button>
-
+            <nav className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setTab('home')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  tab === 'home'
+                    ? 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                الرئيسية
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('templates')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  tab === 'templates'
+                    ? 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                القوالب
+              </button>
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setTab('instructor')}
-                  className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                     tab === 'instructor'
-                      ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
-                      : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text)] hover:border-[var(--af-border-strong)]'
+                      ? 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-                  <span>لوحة المدرب</span>
+                  لوحة المدرب
                 </button>
-              </>
-            )}
+              )}
+            </nav>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => setAuthOpen(true)}
-              className="flex md:hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-            </button>
-
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-semibold tabular-nums">
-              <Coins className="w-3.5 h-3.5 text-[var(--af-accent)]" />
-              <span>
-                {authUser ? `${availableCredits} Credits` : `${credits} / ${maxCredits}`}
-              </span>
+          {/* اليسار: الرصيد + شحن كود + الوضع الليلي/النهاري + قائمة الحساب */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-900 text-xs font-medium tabular-nums">
+              <Coins className="w-3.5 h-3.5 text-orange-500" />
+              <span>{availableCredits} نقطة</span>
             </div>
 
             <button
               type="button"
               onClick={() => setRedeemOpen(true)}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--af-accent)]/40 bg-[var(--af-accent)]/10 hover:bg-[var(--af-accent)]/20 text-xs font-bold text-[var(--af-accent)] transition-colors cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
             >
-              <Ticket className="w-3.5 h-3.5" />
-              <span>شحن رصيد بكود</span>
+              <Ticket className="w-3.5 h-3.5 text-orange-500" />
+              <span>شحن كود</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setView('canvas')}
-              className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-semibold text-[var(--af-text)] transition-colors cursor-pointer"
+              onClick={toggleTheme}
+              aria-label="تبديل الوضع الليلي والنهاري"
+              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer"
             >
-              <span>Open Canvas</span>
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
             </button>
 
-            <button
-              type="button"
-              onClick={handleNewProject}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] text-xs font-bold shadow-lg shadow-orange-500/20 transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>New Project</span>
-            </button>
+            {authUser ? (
+              <div ref={userMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setUserMenuOpen((v) => !v)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium transition-colors cursor-pointer"
+                >
+                  <span className="max-w-[110px] truncate">{displayName}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                </button>
+
+                {userMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xl p-1.5 z-50">
+                    <div className="px-2.5 py-2 border-b border-zinc-100 dark:border-zinc-800">
+                      <div className="text-xs font-semibold truncate">
+                        {displayName}
+                      </div>
+                      <div
+                        dir="ltr"
+                        className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate text-right"
+                      >
+                        {authUser.email}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        setRedeemOpen(true);
+                      }}
+                      className="w-full sm:hidden flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Ticket className="w-3.5 h-3.5 text-orange-500" />
+                      <span>شحن كود</span>
+                    </button>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          setApiSettingsOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                      >
+                        <Plug className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>إعدادات API</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setUserMenuOpen(false);
+                        await signOut();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-red-500 hover:bg-red-500/10 cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>تسجيل الخروج</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-orange-500" />
+                <span>تسجيل الدخول</span>
+              </button>
+            )}
           </div>
-        </header>
+        </div>
+      </header>
 
-        {/* Scrollable Body */}
-        <main className="flex-1 overflow-y-auto arch-scroll p-6 space-y-8">
-          {isAdmin && tab === 'instructor' && (
-            <InstructorPanel onOpenShare={() => setShareOpen(true)} />
-          )}
-          {/* Hero Banner */}
-          {tab === 'home' && (
-            <section className="relative rounded-2xl overflow-hidden border border-[var(--af-border)] bg-gradient-to-r from-zinc-900 via-[#1c130d] to-[#2a1508] text-white p-6 sm:p-8 shadow-2xl">
-              <div className="relative z-10 max-w-2xl space-y-3">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F97316]/20 border border-[#F97316]/40 text-[11px] font-semibold text-[#F97316]">
-                  <Sparkles className="w-3 h-3" />
-                  <span>ArchFlow Studio • مساحة الإبداع المعماري</span>
-                </span>
-                <h2 dir="rtl" className="text-2xl sm:text-3xl font-bold tracking-tight leading-snug">
-                  أهلاً بك يا م. {studentName || 'مبدع'} — مساحتك جاهزة للإبداع ✨
-                </h2>
-                <p dir="rtl" className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-                  نتمنى لك رحلة تصميم ملهمة! ابنِ مسارات عمل معمارية متكاملة، جرّب بدائل الإضاءة والمواد، وقارن نتائجك بدقة فائقة في مكان واحد.
+      {/* المحتوى الرئيسي */}
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+        {isAdmin && tab === 'instructor' ? (
+          <InstructorPanel onOpenShare={() => setShareOpen(true)} />
+        ) : (
+          <>
+            {/* ب) ترويسة عمل مدمجة */}
+            <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-zinc-200 dark:border-zinc-800/80">
+              <div className="space-y-1">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                  مرحباً، {displayName}
+                </h1>
+                <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+                  اختر قالباً جاهزاً أو تابع العمل على مشاريعك
                 </p>
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setView('canvas')}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-500 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <span>Resume Active Space</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab('templates')}
-                    className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    Browse Templates
-                  </button>
-                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setView('canvas')}
+                  className="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
+                >
+                  متابعة آخر مساحة
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNewProject}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>مشروع جديد</span>
+                </button>
               </div>
             </section>
-          )}
 
-          {/* Template Tours */}
-          {(tab === 'home' || tab === 'templates') && (
-            <section className="space-y-3.5">
+            {/* ج) القسم 1 — ابدأ بقالب معماري */}
+            <section className="space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--af-text)]">
-                  Template Tours
-                </h3>
+                <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                  ابدأ بقالب معماري
+                </h2>
                 {tab === 'home' && (
                   <button
                     type="button"
                     onClick={() => setTab('templates')}
-                    className="text-xs font-semibold text-[var(--af-text-muted)] hover:text-[var(--af-accent)] cursor-pointer"
+                    className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors cursor-pointer"
                   >
-                    View all
+                    عرض الكل
                   </button>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {filteredTemplates.map((tpl) => (
-                  <div
-                    key={tpl.id}
-                    onClick={() => handleUseTemplate(tpl)}
-                    className="group rounded-2xl overflow-hidden border border-[var(--af-border)] hover:border-[var(--af-accent)] bg-[var(--af-surface)] transition-all cursor-pointer shadow-lg flex flex-col"
-                  >
-                    <div className="relative aspect-[16/10] overflow-hidden bg-black/30">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={tpl.thumbnail}
-                        alt={tpl.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-semibold text-zinc-200">
-                        {tpl.category}
-                      </span>
-                    </div>
-                    <div className="p-3.5 space-y-1 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="text-xs font-bold text-[var(--af-text)] truncate">
-                          {tpl.title}
-                        </div>
-                        <p className="text-[11px] text-[var(--af-text-muted)] line-clamp-2 mt-0.5">
-                          {tpl.subtitle}
-                        </p>
-                      </div>
-                      <div className="pt-2 flex items-center justify-between text-[11px] font-semibold text-[var(--af-accent)]">
-                        <span>{tpl.nodes.length} nodes</span>
-                        <span className="flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                          Use <ArrowRight className="w-3 h-3" />
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Architectural Showcase / Assets */}
-          {(tab === 'home' || tab === 'assets') && (
-            <section className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--af-text)]">
-                  Architectural Showcase
-                </h3>
-                {tab === 'home' && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('assets')}
-                    className="text-xs font-semibold text-[var(--af-text-muted)] hover:text-[var(--af-accent)] cursor-pointer"
-                  >
-                    View all
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {filteredAssets.map((asset) => (
-                  <div
-                    key={asset.id}
-                    onClick={() =>
-                      setLightboxImage({ url: asset.url, title: asset.title })
-                    }
-                    className="group relative rounded-2xl overflow-hidden border border-[var(--af-border)] hover:border-[var(--af-accent)] bg-[var(--af-surface)] cursor-zoom-in shadow-lg"
-                  >
-                    <div className="aspect-video overflow-hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={asset.url}
-                        alt={asset.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    </div>
-                    <div className="p-3 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[var(--af-text)] truncate">
-                          {asset.title}
-                        </div>
-                        <div className="text-[10px] text-[var(--af-text-muted)]">
-                          {asset.tag}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Recent Projects (My Spaces) */}
-          {(tab === 'home' || tab === 'projects') && (
-            <section className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[var(--af-text)]">
-                  Recent Projects ({filteredSpaces.length})
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredSpaces.map((sp) => {
-                  const isActive = sp.id === activeSpaceId;
-                  const title = isActive ? projectTitle : sp.title;
-                  const count = isActive ? nodes.length : sp.nodes.length;
+                {(tab === 'templates'
+                  ? filteredTemplates
+                  : SPACE_TEMPLATES.slice(0, 4)
+                ).map((tpl) => {
+                  const ar = TEMPLATE_ARABIC_COPY[tpl.id];
                   return (
                     <div
-                      key={sp.id}
-                      onClick={() => handleOpenSpace(sp.id)}
-                      className="rounded-2xl border border-[var(--af-border)] hover:border-[var(--af-accent)] bg-[var(--af-surface)] p-4 space-y-3 transition-all cursor-pointer shadow-md"
+                      key={tpl.id}
+                      onClick={() => handleOpenTemplate(tpl)}
+                      className="group rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/60 overflow-hidden flex flex-col justify-between transition-all cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-[var(--af-accent)]/15 text-[var(--af-accent)] flex items-center justify-center shrink-0">
-                            <FolderKanban className="w-4 h-4" />
-                          </div>
-                          <span className="text-xs font-bold text-[var(--af-text)] truncate">
-                            {title}
+                      <div>
+                        <div className="relative h-32 w-full bg-zinc-100 dark:bg-zinc-900 overflow-hidden">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={tpl.thumbnail}
+                            alt={ar?.title ?? tpl.title}
+                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                          />
+                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-zinc-950/75 text-zinc-100 text-[10px] font-medium backdrop-blur-sm">
+                            {ar?.category ?? tpl.category}
                           </span>
                         </div>
-                        {isActive && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-semibold shrink-0">
-                            Active
-                          </span>
-                        )}
+
+                        <div className="p-3.5 space-y-1">
+                          <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                            {ar?.title ?? tpl.title}
+                          </h3>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                            {ar?.subtitle ?? tpl.subtitle}
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] text-[var(--af-text-muted)]">
-                        <span>{count} nodes in space</span>
-                        <span className="font-semibold text-[var(--af-accent)] flex items-center gap-1">
-                          Open <ArrowRight className="w-3 h-3" />
+                      <div className="px-3.5 pb-3.5 pt-1 flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        <span>{tpl.nodes.length} عقد</span>
+                        <span className="inline-flex items-center gap-1 text-orange-500 opacity-80 group-hover:opacity-100 transition-opacity">
+                          <span>استخدام</span>
+                          <ArrowUpLeft className="w-3 h-3" />
                         </span>
                       </div>
                     </div>
@@ -533,73 +413,93 @@ export function HomeDashboard() {
                 })}
               </div>
             </section>
-          )}
-          {/* Shared by Instructor (Flows & Prompts for Students) */}
-          {tab === 'home' && sharedItems.length > 0 && (
-            <section className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Share2 className="w-4 h-4 text-[var(--af-accent)]" />
-                  <h3 className="text-sm font-bold text-[var(--af-text)]">
-                    مسارات وبرومبتات مشتركة للطلاب ({sharedItems.length})
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(true)}
-                  className="text-xs font-semibold text-[var(--af-accent)] hover:underline cursor-pointer"
-                >
-                  + مشاركة جديدة
-                </button>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {sharedItems.map((item) => (
-                  <div
-                    key={item.id}
-                    dir="rtl"
-                    onClick={() => applySharedItem(item)}
-                    className="rounded-2xl border border-[var(--af-border)] hover:border-[var(--af-accent)] bg-[var(--af-surface)] p-4 space-y-2.5 transition-all cursor-pointer shadow-md flex flex-col justify-between"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--af-accent)]/15 text-[var(--af-accent)] text-[10px] font-bold">
-                          {item.kind === 'flow' ? (
-                            <Workflow className="w-3 h-3" />
-                          ) : (
-                            <FileText className="w-3 h-3" />
-                          )}
-                          <span>
-                            {item.kind === 'flow' ? 'مسار عمل' : 'برومبت'} •{' '}
-                            {item.category}
-                          </span>
-                        </span>
-                        <span className="text-[10px] text-[var(--af-text-subtle)]">
-                          {item.authorName} • {item.createdAt}
-                        </span>
+            {/* القسم 2 — مشاريعك الأخيرة */}
+            {tab === 'home' && (
+              <section className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+                    مشاريعك الأخيرة
+                  </h2>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="بحث في المشاريع..."
+                      className="w-full pr-8 pl-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
+                    />
+                  </div>
+                </div>
+
+                {filteredSpaces.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/30 p-10 text-center space-y-3">
+                    <div className="w-10 h-10 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center mx-auto text-zinc-400">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold">
+                        لا توجد مشاريع مطابقة بعد
                       </div>
-                      <h4 className="text-xs font-bold text-[var(--af-text)]">
-                        {item.title}
-                      </h4>
-                      <p className="text-[11px] text-[var(--af-text-muted)] line-clamp-2">
-                        {item.description}
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        ابدأ مساحة عمل جديدة أو اختر قالباً معمارياً من الأعلى.
                       </p>
                     </div>
-
-                    <div className="pt-1 flex items-center justify-end text-[11px] font-bold text-[var(--af-accent)]">
-                      <span>
-                        {item.kind === 'flow'
-                          ? 'فتح المسار على اللوحة ←'
-                          : 'استخدام البرومبت ←'}
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleNewProject}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>إنشاء أول مشروع</span>
+                    </button>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </main>
-      </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredSpaces.map((sp) => {
+                      const isActive = sp.id === activeSpaceId;
+                      const title = isActive ? projectTitle : sp.title;
+                      const count = isActive ? nodes.length : sp.nodes.length;
+
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => handleOpenSpace(sp.id)}
+                          className="text-right rounded-xl border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-zinc-900/60 p-4 space-y-3 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 dark:text-zinc-400">
+                              <FolderOpen className="w-4 h-4" />
+                            </div>
+                            {isActive && (
+                              <span className="px-2 py-0.5 rounded-md bg-orange-500/10 text-orange-500 text-[10px] font-semibold">
+                                نشط
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                              {title}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
+                              <span>{count} عقد</span>
+                              <span>{formatUpdatedAt(sp.updatedAt)}</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </main>
 
       {authOpen && (
         <StudentAuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
