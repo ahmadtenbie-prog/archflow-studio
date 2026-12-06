@@ -125,6 +125,11 @@ export function InstructorPanel({
   const [layoutSaved, setLayoutSaved] = useState(false);
   const [layoutError, setLayoutError] = useState<string | null>(null);
 
+  const [visionDailyLimit, setVisionDailyLimit] = useState(15);
+  const [visionCreditCost, setVisionCreditCost] = useState(0);
+  const [savingVision, setSavingVision] = useState(false);
+  const [visionSaved, setVisionSaved] = useState(false);
+
   const fetchStudents = useCallback(async () => {
     setLoadingStudents(true);
     setStudentsError(null);
@@ -195,11 +200,12 @@ export function InstructorPanel({
     let active = true;
     (async () => {
       try {
-        const [studentsRes, codesRes, enginesRes, layoutRes] = await Promise.all([
+        const [studentsRes, codesRes, enginesRes, layoutRes, visionRes] = await Promise.all([
           fetch('/api/admin/students', { cache: 'no-store' }),
           fetch('/api/admin/codes', { cache: 'no-store' }),
           fetch('/api/admin/engines', { cache: 'no-store' }),
           fetch('/api/home-layout', { cache: 'no-store' }),
+          fetch('/api/admin/vision-settings', { cache: 'no-store' }),
         ]);
 
         if (!active) return;
@@ -248,6 +254,22 @@ export function InstructorPanel({
             setHomeSections(lJson.sections);
           }
         }
+
+        if (visionRes.ok) {
+          const vJson = (await visionRes.json()) as {
+            ok?: boolean;
+            daily_free_limit?: number;
+            credit_cost?: number;
+          };
+          if (active && vJson.ok) {
+            if (typeof vJson.daily_free_limit === 'number') {
+              setVisionDailyLimit(vJson.daily_free_limit);
+            }
+            if (typeof vJson.credit_cost === 'number') {
+              setVisionCreditCost(vJson.credit_cost);
+            }
+          }
+        }
       } catch {
         // ignore initial fetch errors
       }
@@ -256,6 +278,28 @@ export function InstructorPanel({
       active = false;
     };
   }, []);
+
+  const handleSaveVisionSettings = async () => {
+    setSavingVision(true);
+    setVisionSaved(false);
+    try {
+      const res = await fetch('/api/admin/vision-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          daily_free_limit: visionDailyLimit,
+          credit_cost: visionCreditCost,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean };
+      if (res.ok && json.ok) {
+        setVisionSaved(true);
+        setTimeout(() => setVisionSaved(false), 2500);
+      }
+    } finally {
+      setSavingVision(false);
+    }
+  };
 
   const handleMoveSection = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -1124,6 +1168,63 @@ export function InstructorPanel({
               )}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Vision-to-Prompt Quota & Cost Settings */}
+      <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Wand2 className="w-4 h-4 text-[var(--af-accent)]" />
+            <h3 className="text-xs font-bold text-[var(--af-text)]">
+              إعدادات زر «اكتب البرومبت من الصورة»
+            </h3>
+          </div>
+          <p className="text-[11px] text-[var(--af-text-muted)]">
+            تحكم بالحد اليومي لكل طالب وتكلفة النقاط (0 = مجاني ضمن الحد اليومي).
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              الحد اليومي / طالب
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={visionDailyLimit}
+              onChange={(e) => setVisionDailyLimit(Math.max(0, Number(e.target.value)))}
+              className="w-24 px-3 py-1.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              التكلفة (نقاط)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={visionCreditCost}
+              onChange={(e) => setVisionCreditCost(Math.max(0, Number(e.target.value)))}
+              className="w-24 px-3 py-1.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveVisionSettings}
+            disabled={savingVision}
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            {savingVision ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : visionSaved ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>{visionSaved ? 'تم الحفظ' : 'حفظ'}</span>
+          </button>
         </div>
       </div>
 

@@ -12,7 +12,9 @@ import {
   Minus,
   Plus,
   Settings2,
+  Sparkles,
   Type,
+  X,
 } from 'lucide-react';
 import type {
   AspectRatio,
@@ -106,6 +108,9 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const [openPopover, setOpenPopover] = useState<
     'engine' | 'ratio' | 'resolution' | 'advanced' | null
   >(null);
+  const [visionOpen, setVisionOpen] = useState(false);
+  const [visionInstruction, setVisionInstruction] = useState('');
+  const [visionLoading, setVisionLoading] = useState(false);
   const closePopover = useCallback(() => setOpenPopover(null), []);
   const popoverRef = useDismiss<HTMLDivElement>(openPopover !== null, closePopover);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +154,47 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       updateNodeData(id, { referenceImages: [...localRefs, ...results.map((r) => r.objectUrl)] });
     } catch {
       showToast('تعذر قراءة الصورة المرجعية', 'error');
+    }
+  };
+
+  const handleGenerateVisionPrompt = async () => {
+    const targetImage = upstreamRefImage ?? localRefs[0] ?? null;
+    if (!targetImage) {
+      showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
+      return;
+    }
+    if (visionLoading) return;
+    setVisionLoading(true);
+    try {
+      const res = await fetch('/api/vision-prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageUrl: targetImage,
+          userInstruction: visionInstruction.trim(),
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        prompt?: string;
+        error?: string;
+        creditsUsed?: number;
+      };
+      if (!res.ok || !json.ok || !json.prompt) {
+        showToast(json.error || 'تعذر توليد البرومبت من الصورة', 'error');
+        return;
+      }
+      updateNodeData(id, { prompt: json.prompt });
+      setVisionOpen(false);
+      setVisionInstruction('');
+      showToast('تم كتابة البرومبت المعماري بنجاح', 'success');
+      if (json.creditsUsed && json.creditsUsed > 0) {
+        await refreshWallet();
+      }
+    } catch {
+      showToast('تعذر الاتصال بالخادم لتوليد البرومبت', 'error');
+    } finally {
+      setVisionLoading(false);
     }
   };
 
@@ -402,8 +448,83 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
               ))}
             </div>
 
-            {/* Row 2: prompt */}
-            <div className="relative">
+            {/* Row 2: prompt + quick Vision-to-Prompt bar */}
+            <div className="relative space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  dir="rtl"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const hasImage = Boolean(upstreamRefImage ?? localRefs[0]);
+                    if (!hasImage) {
+                      showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
+                      return;
+                    }
+                    setVisionOpen((v) => !v);
+                  }}
+                  className="nodrag inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-medium text-white/95 backdrop-blur-md transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3 text-[#FB923C]" />
+                  <span>✨ اكتب البرومبت من الصورة</span>
+                </button>
+                {followsUpstream && (
+                  <span className="text-[10px] text-white/60" dir="rtl">
+                    من Prompt Enhancer
+                  </span>
+                )}
+              </div>
+
+              {visionOpen && (
+                <div
+                  dir="rtl"
+                  onClick={(e) => e.stopPropagation()}
+                  className="nodrag nowheel rounded-xl bg-black/80 backdrop-blur-md border border-white/20 p-2 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-zinc-300">
+                      اكتب بالعربي ماذا تريد من الصورة المرفقة:
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="إغلاق"
+                      onClick={() => setVisionOpen(false)}
+                      className="p-0.5 rounded-full text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={visionInstruction}
+                      onChange={(e) => setVisionInstruction(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleGenerateVisionPrompt();
+                        }
+                      }}
+                      placeholder="مثال: حولها لفيلا ليلية بحجر أبيض وإضاءة دافئة..."
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#F97316]"
+                    />
+                    <button
+                      type="button"
+                      disabled={visionLoading}
+                      onClick={() => void handleGenerateVisionPrompt()}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[11px] font-bold disabled:opacity-60 cursor-pointer"
+                    >
+                      {visionLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3 h-3" />
+                      )}
+                      <span>توليد البرومبت</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <label htmlFor={`prompt-${id}`} className="sr-only">
                 البرومبت
               </label>
@@ -416,11 +537,6 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 placeholder="صف المشهد المعماري الذي تريد توليده..."
                 className="nodrag nowheel w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-white/50 focus:outline-none"
               />
-              {followsUpstream && (
-                <span className="absolute -top-4 right-0 text-[10px] text-white/60" dir="rtl">
-                  من Prompt Enhancer
-                </span>
-              )}
               {data.engineDefaultPrompt &&
                 promptValue.trim() !== data.engineDefaultPrompt.trim() && (
                   <button
