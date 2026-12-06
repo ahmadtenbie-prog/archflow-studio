@@ -3,10 +3,7 @@ import net from 'node:net';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import {
-  normalizeRunningHubApiKey,
-  sanitizeRunningHubBaseUrl,
-} from '@/lib/server/providers';
+import { normalizeRunningHubApiKey } from '@/lib/server/providers';
 import {
   commit_credits,
   refund_credits,
@@ -18,6 +15,7 @@ export const maxDuration = 60;
 const MAX_DATA_URL_LENGTH = 7_000_000;
 const DEFAULT_DAILY_LIMIT = Number(process.env.VISION_PROMPT_DAILY_LIMIT ?? 15) || 15;
 const DEFAULT_CREDIT_COST = Math.max(0, Number(process.env.VISION_PROMPT_CREDIT_COST ?? 0) || 0);
+const RUNNINGHUB_LLM_ENDPOINT = 'https://llm.runninghub.ai/v1/chat/completions';
 const DEFAULT_VISION_MODEL =
   process.env.RUNNINGHUB_VISION_MODEL?.trim() || 'openai/gpt-6-luna-saver';
 const FALLBACK_VISION_MODEL = 'google/gemini-3.7-flash';
@@ -280,7 +278,6 @@ function extractRunningHubError(payload: unknown, rawText: string): string {
 }
 
 async function callRunningHubVision(params: {
-  baseUrl: string;
   apiKey: string;
   model: string;
   messages: VisionChatMessage[];
@@ -288,82 +285,46 @@ async function callRunningHubVision(params: {
   | { ok: true; status: number; text: string; model: string; endpoint: string }
   | { ok: false; status: number; error: string; model: string; endpoint: string }
 > {
-  const endpoints = [
-    `${params.baseUrl}/openapi/v1/chat/completions`,
-    `${params.baseUrl}/v1/chat/completions`,
-  ];
+  const endpoint = RUNNINGHUB_LLM_ENDPOINT;
 
-  let lastStatus = 502;
-  let lastError = 'Unknown RunningHub LLM error';
-  let lastEndpoint = endpoints[0];
-
-  for (let i = 0; i < endpoints.length; i++) {
-    const endpoint = endpoints[i];
-    lastEndpoint = endpoint;
-
-    let res: Response;
-    try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: params.model,
-          messages: params.messages,
-          max_tokens: 2048,
-          temperature: 0.5,
-        }),
-        signal: AbortSignal.timeout(35000),
-      });
-    } catch (err) {
-      lastStatus = 504;
-      lastError =
-        err instanceof Error ? err.message : 'Network error calling RunningHub LLM';
-      break;
-    }
-
-    const rawText = await res.text().catch(() => '');
-    let parsed: unknown = null;
-    try {
-      parsed = rawText ? JSON.parse(rawText) : null;
-    } catch {
-      parsed = null;
-    }
-
-    if (res.status === 404 && i < endpoints.length - 1) {
-      // Automatically fall back from /openapi/v1/chat/completions to /v1/chat/completions
-      lastStatus = 404;
-      lastError = extractRunningHubError(parsed, rawText) || '404 Not Found';
-      continue;
-    }
-
-    if (!res.ok) {
-      const detail = extractRunningHubError(parsed, rawText) || res.statusText;
-      return {
-        ok: false,
-        status: res.status,
-        error: `RunningHub LLM (${params.model}) HTTP ${res.status}: ${detail}`,
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
         model: params.model,
-        endpoint,
-      };
-    }
-
-    const content = extractChatCompletionText(parsed);
-    if (content) {
-      return {
-        ok: true,
-        status: res.status,
-        text: content,
-        model: params.model,
-        endpoint,
-      };
-    }
-
+        messages: params.messages,
+        max_tokens: 2048,
+        temperature: 0.5,
+      }),
+      signal: AbortSignal.timeout(35000),
+    });
+  } catch (err) {
     const detail =
-      extractRunningHubError(parsed, rawText) ||
-      `Empty content in response (${rawText.slice(0, 300) || 'no body'})`;
+      err instanceof Error ? err.message : 'Network error calling RunningHub LLM';
+    return {
+      ok: false,
+      status: 504,
+      error: `RunningHub LLM (${params.model}) HTTP 504: ${detail}`,
+      model: params.model,
+      endpoint,
+    };
+  }
+
+  const rawText = await res.text().catch(() => '');
+  let parsed: unknown = null;
+  try {
+    parsed = rawText ? JSON.parse(rawText) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (!res.ok) {
+    const detail = extractRunningHubError(parsed, rawText) || res.statusText;
     return {
       ok: false,
       status: res.status,
@@ -373,12 +334,26 @@ async function callRunningHubVision(params: {
     };
   }
 
+  const content = extractChatCompletionText(parsed);
+  if (content) {
+    return {
+      ok: true,
+      status: res.status,
+      text: content,
+      model: params.model,
+      endpoint,
+    };
+  }
+
+  const detail =
+    extractRunningHubError(parsed, rawText) ||
+    `Empty content in response (${rawText.slice(0, 300) || 'no body'})`;
   return {
     ok: false,
-    status: lastStatus,
-    error: `RunningHub LLM (${params.model}) HTTP ${lastStatus}: ${lastError}`,
+    status: res.status,
+    error: `RunningHub LLM (${params.model}) HTTP ${res.status}: ${detail}`,
     model: params.model,
-    endpoint: lastEndpoint,
+    endpoint,
   };
 }
 
@@ -445,7 +420,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const baseUrl = sanitizeRunningHubBaseUrl();
     const { dailyFreeLimit, creditCost, model: visionModel } = await getVisionSettings();
     const usage = await checkAndIncrementDailyUsage(user.id, dailyFreeLimit);
 
@@ -519,7 +493,6 @@ export async function POST(request: Request) {
 
     for (const candidateModel of modelsToTry) {
       const attempt = await callRunningHubVision({
-        baseUrl,
         apiKey,
         model: candidateModel,
         messages,
