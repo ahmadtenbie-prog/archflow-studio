@@ -12,6 +12,9 @@ interface TypedHandleProps {
   position?: Position;
   label?: string;
   top?: string;
+  /** "orb" renders a 28px circular port outside the card with a type icon */
+  variant?: 'dot' | 'orb';
+  icon?: React.ReactNode;
 }
 
 export function TypedHandle({
@@ -21,10 +24,58 @@ export function TypedHandle({
   position = type === 'target' ? Position.Left : Position.Right,
   label,
   top = '50%',
+  variant = 'dot',
+  icon,
 }: TypedHandleProps) {
   const color = PORT_COLORS[portType];
   const typeLabel = PORT_LABELS[portType];
   const isLeft = position === Position.Left;
+
+  if (variant === 'orb') {
+    return (
+      <div
+        style={{ top }}
+        className={`group/handle absolute -translate-y-1/2 pointer-events-none z-20 ${
+          isLeft ? '-left-4 -translate-x-full' : '-right-4 translate-x-full'
+        }`}
+      >
+        <Handle
+          id={id}
+          type={type}
+          position={position}
+          title={`${label ?? typeLabel} (${typeLabel})`}
+          aria-label={`${label ?? typeLabel} (${typeLabel})`}
+          className="!flex items-center justify-center"
+          style={{
+            position: 'relative',
+            top: 'auto',
+            left: 'auto',
+            right: 'auto',
+            transform: 'none',
+            width: 28,
+            height: 28,
+            borderRadius: 9999,
+            backgroundColor: 'var(--af-node-bg)',
+            border: `1.5px solid ${color}`,
+            color,
+            boxShadow: `0 0 0 3px ${color}1f, 0 4px 12px rgba(0,0,0,0.25)`,
+            pointerEvents: 'auto',
+          }}
+        >
+          <span className="pointer-events-none flex items-center justify-center">{icon}</span>
+        </Handle>
+        {label && (
+          <span
+            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-[var(--af-node-chrome)] border border-[var(--af-border)] text-[var(--af-text-muted)] whitespace-nowrap opacity-0 group-hover/handle:opacity-100 transition-opacity ${
+              isLeft ? 'right-9' : 'left-9'
+            }`}
+          >
+            {label}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

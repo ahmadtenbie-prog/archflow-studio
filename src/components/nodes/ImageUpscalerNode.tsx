@@ -1,212 +1,327 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { AlertCircle, Maximize2, Sparkles } from 'lucide-react';
-import type {
-  ExecutionProvider,
-  ImageUpscalerFlowNode,
-  UpscaleScale,
-} from '@/types/workflow';
-import { PORT_COLORS } from '@/lib/constants';
+import { AlertCircle, ArrowUp, ImageIcon, Loader2, Plus, Settings2, Sparkles } from 'lucide-react';
+import type { ExecutionProvider, ImageUpscalerFlowNode, UpscaleScale } from '@/types/workflow';
+import { compressImageToObjectUrl } from '@/lib/imageCompression';
+import { useServerCreditCost } from '@/lib/useServerCreditCost';
 import { useWorkflowStore } from '@/store/workflowStore';
-import { NodeRunButton, NodeShell } from './NodeShell';
 import { TypedHandle } from './TypedHandle';
+import { SeedFields } from './ImageGeneratorNode';
+import {
+  AdvancedPopover,
+  GLASS_BADGE,
+  GlassSelect,
+  GLASS_PILL,
+  MEDIA_PLACEHOLDER_SRC,
+  MediaNodeTitle,
+  MediaNodeToolbar,
+  POPOVER_INPUT,
+  RefThumb,
+  SliderField,
+  downloadImage,
+  statusLabel,
+  useDismiss,
+} from './media-card/MediaCardParts';
 
-const SCALES: UpscaleScale[] = ['2x', '4x'];
+const SCALE_OPTIONS: { value: UpscaleScale; label: string }[] = [
+  { value: '2x', label: '2x' },
+  { value: '4x', label: '4x' },
+];
 
-export function ImageUpscalerNode({
-  id,
-  data,
-  selected,
-}: NodeProps<ImageUpscalerFlowNode>) {
+const PROVIDER_OPTIONS: { value: ExecutionProvider; label: string }[] = [
+  { value: 'mock', label: 'Mock (Local)' },
+  { value: 'fal', label: 'Fal.ai Clarity' },
+  { value: 'runninghub', label: 'RunningHub Workflow' },
+];
+
+export function ImageUpscalerNode({ id, data, selected }: NodeProps<ImageUpscalerFlowNode>) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const runNode = useWorkflowStore((s) => s.runNode);
+  const deleteNode = useWorkflowStore((s) => s.deleteNode);
+  const deleteEdge = useWorkflowStore((s) => s.deleteEdge);
+  const edges = useWorkflowStore((s) => s.edges);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
+  const showToast = useWorkflowStore((s) => s.showToast);
   const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
+  const upstreamImage = useWorkflowStore((s) => s.getUpstreamImage(id, 'image-in'));
+  const { cost, isServerValue } = useServerCreditCost('/api/upscale', data.creditCost);
+
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const closeAdvanced = useCallback(() => setAdvancedOpen(false), []);
+  const popoverRef = useDismiss<HTMLDivElement>(advancedOpen, closeAdvanced);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const provider: ExecutionProvider = data.provider ?? 'mock';
+  const running = data.status === 'running';
+  const sourceImage = upstreamImage ?? data.localImageUrl ?? null;
+  const displayImage = data.outputUrl || sourceImage;
+  const promptValue = data.prompt ?? '';
+  const scaleFactor = data.scale === '4x' ? 4 : 2;
+  const lightboxTitle = `Upscaled (${data.scale} • Creativity ${data.creativity}%)`;
+
+  // Keep the client-side debit in sync with the authoritative server price.
+  useEffect(() => {
+    if (isServerValue && cost !== data.creditCost) updateNodeData(id, { creditCost: cost });
+  }, [isServerValue, cost, data.creditCost, id, updateNodeData]);
+
+  const openLightbox = () => {
+    if (data.outputUrl) setLightboxImage({ url: data.outputUrl, title: lightboxTitle });
+  };
+
+  const handleRun = () => {
+    if (running) return;
+    void runNode(id);
+  };
+
+  const handleLocalImage = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const result = await compressImageToObjectUrl(file);
+      updateNodeData(id, { localImageUrl: result.objectUrl, errorMessage: null });
+    } catch {
+      showToast('تعذر قراءة الصورة', 'error');
+    }
+  };
+
+  const disconnectSource = () => {
+    const edge = edges.find((e) => e.target === id && e.targetHandle === 'image-in');
+    if (edge) deleteEdge(edge.id);
+  };
 
   return (
-    <NodeShell
-      id={id}
-      title={data.label || 'Image Upscaler'}
-      icon={<Sparkles className="w-3.5 h-3.5" />}
-      selected={selected}
-      widthClass="w-[380px]"
-      accentDotColor={PORT_COLORS.image}
-    >
-      {/* Provider Selector */}
-      <div className="space-y-1">
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-          Execution Provider
-        </label>
-        <select
-          value={provider}
-          onChange={(e) =>
-            updateNodeData(id, {
-              provider: e.target.value as ExecutionProvider,
-              errorMessage: null,
-            })
+    <div className="relative w-[420px]" dir="ltr">
+      {selected && (
+        <MediaNodeToolbar
+          running={running}
+          onRun={handleRun}
+          onPreview={data.outputUrl ? openLightbox : undefined}
+          onCopyPrompt={
+            promptValue.trim()
+              ? () => {
+                  navigator.clipboard.writeText(promptValue).then(
+                    () => showToast('تم نسخ البرومبت', 'success'),
+                    () => showToast('تعذر النسخ', 'error')
+                  );
+                }
+              : undefined
           }
-          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
-        >
-          <option value="mock">Mock Mode (Local)</option>
-          <option value="fal">
-            Fal.ai Clarity {configuredProviders.fal ? '● Live' : '(Mock Fallback)'}
-          </option>
-          <option value="runninghub">
-            RunningHub ComfyUI{' '}
-            {configuredProviders.runninghub ? '● Live' : '(Mock Fallback)'}
-          </option>
-        </select>
-      </div>
-
-      {provider === 'runninghub' && (
-        <div className="space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-            RunningHub Workflow ID
-          </label>
-          <input
-            type="text"
-            value={data.workflowId ?? ''}
-            onChange={(e) =>
-              updateNodeData(id, { workflowId: e.target.value })
-            }
-            placeholder="e.g., 1894562310982"
-            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
-          />
-        </div>
+          onDownload={data.outputUrl ? () => downloadImage(data.outputUrl!, `archflow-upscaled-${id}.png`) : undefined}
+          onDelete={() => deleteNode(id)}
+          menuItems={[
+            {
+              label: 'مسح الصورة الناتجة',
+              disabled: !data.outputUrl,
+              onSelect: () => updateNodeData(id, { outputUrl: null, status: 'idle', progress: 0 }),
+            },
+            {
+              label: 'إزالة الصورة المحلية',
+              disabled: !data.localImageUrl,
+              onSelect: () => updateNodeData(id, { localImageUrl: null }),
+            },
+          ]}
+        />
       )}
 
-      {/* Scale Selector */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-            Scale Factor
-          </span>
-          <div className="flex gap-1 nodrag">
-            {SCALES.map((scale) => {
-              const active = data.scale === scale;
-              return (
-                <button
-                  key={scale}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateNodeData(id, { scale });
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)] text-[var(--af-accent)]'
-                      : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
-                  }`}
-                >
-                  {scale}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Creativity Slider */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider">
-          <span className="text-[var(--af-text-subtle)]">Detail Creativity</span>
-          <span className="text-[var(--af-text)] tabular-nums">{data.creativity}%</span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={data.creativity}
-          onChange={(e) =>
-            updateNodeData(id, { creativity: Number(e.target.value) })
-          }
-          className="nodrag nowheel w-full accent-[var(--af-accent)] cursor-pointer h-1.5 bg-[var(--af-surface-2)] rounded-lg"
-        />
-      </div>
-
-      <NodeRunButton
-        status={data.status}
-        progress={data.progress}
-        creditCost={data.creditCost}
-        onRun={() => runNode(id)}
-        label="Upscale"
+      <MediaNodeTitle
+        icon={<Sparkles className="w-3.5 h-3.5" />}
+        value={data.label || 'Creative Upscaler'}
+        onChange={(label) => updateNodeData(id, { label })}
       />
 
+      <div
+        className={`relative rounded-2xl border-2 bg-[var(--af-node-bg)] shadow-2xl transition-colors ${
+          selected ? 'border-[var(--af-upscale-accent)]' : 'border-[var(--af-border)]'
+        }`}
+      >
+        <div
+          className="relative overflow-hidden rounded-[14px] aspect-[3/2]"
+          style={{ minHeight: 300 }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            openLightbox();
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={displayImage || MEDIA_PLACEHOLDER_SRC}
+            alt={data.outputUrl ? 'Upscaled architectural render' : displayImage ? 'Source image' : ''}
+            className={`absolute inset-0 w-full h-full object-cover ${data.outputUrl ? 'cursor-zoom-in' : displayImage ? '' : 'opacity-70'}`}
+          />
+
+          {running && (
+            <div className="absolute inset-0 bg-black/30 flex items-center justify-center" aria-hidden="true">
+              <Loader2 className="w-7 h-7 text-white animate-spin" />
+            </div>
+          )}
+
+          <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+            <span className={GLASS_BADGE}>
+              {data.outputUrl ? `${data.scale} مكبّرة` : `× ${scaleFactor}`}
+            </span>
+            <span className={GLASS_BADGE} dir="rtl" role="status">
+              {statusLabel(data.status, data.progress, 'جاري رفع الدقة...')}
+            </span>
+          </div>
+
+          <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/60 to-transparent pointer-events-none" />
+
+          <div className="absolute inset-x-0 bottom-0 p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="إضافة صورة من الجهاز"
+                title="إضافة صورة من الجهاز"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="nodrag w-9 h-9 shrink-0 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  void handleLocalImage(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              {upstreamImage && (
+                <RefThumb src={upstreamImage} alt="الصورة المصدر المتصلة" linked onRemove={disconnectSource} />
+              )}
+              {data.localImageUrl && (
+                <RefThumb
+                  src={data.localImageUrl}
+                  alt="الصورة المصدر المحلية"
+                  onRemove={() => updateNodeData(id, { localImageUrl: null })}
+                />
+              )}
+            </div>
+
+            <div>
+              <label htmlFor={`upscale-prompt-${id}`} className="sr-only">
+                برومبت التحسين
+              </label>
+              <textarea
+                id={`upscale-prompt-${id}`}
+                dir="auto"
+                rows={2}
+                value={promptValue}
+                onChange={(e) => updateNodeData(id, { prompt: e.target.value })}
+                placeholder="وجّه التحسين: مواد، إضاءة، تفاصيل الواجهة..."
+                className="nodrag nowheel w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-white/50 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+                <GlassSelect
+                  ariaLabel="معامل التكبير"
+                  value={data.scale}
+                  options={SCALE_OPTIONS}
+                  onChange={(scale) => updateNodeData(id, { scale })}
+                />
+                <GlassSelect
+                  ariaLabel="المزوّد"
+                  value={provider}
+                  options={PROVIDER_OPTIONS.map((opt) => ({
+                    ...opt,
+                    label:
+                      opt.value !== 'mock' && !configuredProviders[opt.value as 'fal' | 'runninghub']
+                        ? `${opt.label} (Mock)`
+                        : opt.label,
+                  }))}
+                  onChange={(value) => updateNodeData(id, { provider: value, errorMessage: null })}
+                />
+                <span className={GLASS_PILL} title="Detail Creativity">
+                  <Sparkles className="w-3 h-3" />
+                  <span className="tabular-nums">{data.creativity}%</span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="الإعدادات المتقدمة"
+                  aria-expanded={advancedOpen}
+                  title="Magnific Spaces"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAdvancedOpen((v) => !v);
+                  }}
+                  className={`${GLASS_PILL} w-8 justify-center px-0 cursor-pointer`}
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className={GLASS_BADGE} dir="rtl">
+                  {cost} نقاط
+                </span>
+                <button
+                  type="button"
+                  aria-label={`رفع الدقة (${cost} نقاط)`}
+                  disabled={running}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRun();
+                  }}
+                  className="nodrag w-9 h-9 rounded-full bg-[var(--af-upscale-accent)] text-white flex items-center justify-center shadow-lg hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                >
+                  {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {advancedOpen && (
+          <AdvancedPopover popoverRef={popoverRef} onClose={closeAdvanced} title="Magnific Spaces">
+            <label className="block">
+              <span className="block text-[11px] text-[var(--af-text-muted)] mb-1">Workflow ID</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={data.workflowId ?? ''}
+                onChange={(e) => updateNodeData(id, { workflowId: e.target.value })}
+                placeholder="e.g., 1894562310982"
+                className={POPOVER_INPUT}
+              />
+            </label>
+            <SliderField
+              label="Detail Creativity"
+              value={data.creativity}
+              onChange={(v) => updateNodeData(id, { creativity: v })}
+            />
+            <SliderField
+              label="Structure Strength"
+              value={data.structureStrength ?? 60}
+              onChange={(v) => updateNodeData(id, { structureStrength: v })}
+            />
+            <SeedFields
+              seed={data.seed ?? null}
+              locked={!!data.seedLocked}
+              onChange={(patch) => updateNodeData(id, patch)}
+            />
+          </AdvancedPopover>
+        )}
+
+        <TypedHandle id="image-in" type="target" portType="image" position={Position.Left} label="Image" top="50%" variant="orb" icon={<ImageIcon className="w-3.5 h-3.5" />} />
+        <TypedHandle id="image-out" type="source" portType="image" position={Position.Right} label="Upscaled" top="50%" variant="orb" icon={<ImageIcon className="w-3.5 h-3.5" />} />
+      </div>
+
       {data.errorMessage && (
-        <div className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
+        <div dir="rtl" className="mt-2 flex items-start gap-1.5 rounded-xl bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="leading-snug">{data.errorMessage}</span>
         </div>
       )}
-
-      {/* Inline Preview */}
-      <div
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          if (data.outputUrl) {
-            setLightboxImage({
-              url: data.outputUrl,
-              title: `Upscaled (${data.scale} • Creativity ${data.creativity}%)`,
-            });
-          }
-        }}
-        title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
-        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] flex-1 min-h-[150px] flex items-center justify-center ${
-          data.outputUrl ? 'cursor-zoom-in' : ''
-        }`}
-      >
-        {data.outputUrl ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={data.outputUrl}
-              alt="Upscaled architectural render"
-              className="w-full h-full object-cover"
-            />
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setLightboxImage({
-                  url: data.outputUrl!,
-                  title: `Upscaled (${data.scale} • Creativity ${data.creativity}%)`,
-                });
-              }}
-              title="Open fullscreen Lightbox"
-              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 border border-white/20 text-zinc-100 hover:text-[var(--af-accent)] hover:border-[var(--af-accent)] transition-colors cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </>
-        ) : (
-          <span className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center">
-            {data.status === 'running'
-              ? `Refining ${data.scale} PBR details...`
-              : 'Connect an image and click Run'}
-          </span>
-        )}
-      </div>
-
-      <TypedHandle
-        id="image-in"
-        type="target"
-        portType="image"
-        position={Position.Left}
-        label="Image"
-        top="48%"
-      />
-      <TypedHandle
-        id="image-out"
-        type="source"
-        portType="image"
-        position={Position.Right}
-        label="Upscaled"
-        top="48%"
-      />
-    </NodeShell>
+    </div>
   );
 }

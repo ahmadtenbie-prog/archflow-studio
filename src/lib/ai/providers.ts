@@ -152,6 +152,12 @@ export interface RunningHubGenerateParams {
   workflowId?: string;
   apiKey?: string;
   baseUrl?: string;
+  advanced?: {
+    resolution?: string;
+    structureStrength?: number;
+    styleAdherence?: number;
+    seed?: number;
+  };
 }
 
 export async function generateWithRunningHub(
@@ -193,6 +199,24 @@ export async function generateWithRunningHub(
       fieldName: 'image',
       fieldValue: params.refImageUrl,
     });
+  }
+
+  // Advanced Magnific-style params are only forwarded when the workflow
+  // declares which node receives them; unknown node IDs break RunningHub runs.
+  const advancedNodeId = process.env.RUNNINGHUB_ADVANCED_NODE_ID?.trim();
+  if (advancedNodeId && params.advanced) {
+    const { resolution, structureStrength, styleAdherence, seed } = params.advanced;
+    const fields: [string, string | number | undefined][] = [
+      ['resolution', resolution],
+      ['structure_strength', structureStrength],
+      ['style_adherence', styleAdherence],
+      ['seed', seed],
+    ];
+    for (const [fieldName, value] of fields) {
+      if (value !== undefined) {
+        nodeInfoList.push({ nodeId: advancedNodeId, fieldName, fieldValue: String(value) });
+      }
+    }
   }
 
   return runRunningHubWorkflow({

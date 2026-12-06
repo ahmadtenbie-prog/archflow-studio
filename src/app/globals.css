@@ -26,6 +26,9 @@
   --af-sticky-bg: #fef08a;
   --af-sticky-border: #facc15;
   --af-sticky-text: #422006;
+  --af-node-bg: #ffffff;
+  --af-node-chrome: #fafafa;
+  --af-upscale-accent: #3b82f6;
 }
 
 :root.dark {
@@ -47,6 +50,9 @@
   --af-sticky-bg: rgba(252, 211, 77, 0.95);
   --af-sticky-border: rgba(251, 191, 36, 0.85);
   --af-sticky-text: #18181b;
+  --af-node-bg: #141416;
+  --af-node-chrome: #1b1b1f;
+  --af-upscale-accent: #3b82f6;
 }
 
 html,

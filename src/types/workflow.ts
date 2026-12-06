@@ -4,7 +4,16 @@ export type PortType = 'text' | 'image' | 'video';
 
 export type NodeStatus = 'idle' | 'running' | 'completed' | 'error';
 
-export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4' | '3:2';
+
+export type RenderResolution = '1K' | '2K' | '4K';
+
+export interface MagnificSpacesParams {
+  structureStrength?: number;
+  styleAdherence?: number;
+  seed?: number | null;
+  seedLocked?: boolean;
+}
 
 export type GeneratorModel = 'Flux Dev' | 'Flux Pro' | 'Nano Banana';
 
@@ -41,12 +50,20 @@ export interface MediaUploadNodeData extends Record<string, unknown> {
   fileSizeLabel?: string;
 }
 
-export interface ImageGeneratorNodeData extends Record<string, unknown> {
+export interface ImageGeneratorNodeData
+  extends Record<string, unknown>,
+    MagnificSpacesParams {
   label: string;
   provider: ExecutionProvider;
   aspectRatio: AspectRatio;
   model: GeneratorModel;
   workflowId?: string;
+  /** null/undefined = follow the connected upstream prompt */
+  prompt?: string | null;
+  referenceImages?: string[];
+  batchCount?: number;
+  resolution?: RenderResolution;
+  outputUrls?: string[];
   outputUrl: string | null;
   status: NodeStatus;
   progress: number;
@@ -54,12 +71,16 @@ export interface ImageGeneratorNodeData extends Record<string, unknown> {
   errorMessage?: string | null;
 }
 
-export interface ImageUpscalerNodeData extends Record<string, unknown> {
+export interface ImageUpscalerNodeData
+  extends Record<string, unknown>,
+    MagnificSpacesParams {
   label: string;
   provider: ExecutionProvider;
   scale: UpscaleScale;
   creativity: number;
   workflowId?: string;
+  prompt?: string | null;
+  localImageUrl?: string | null;
   outputUrl: string | null;
   status: NodeStatus;
   progress: number;

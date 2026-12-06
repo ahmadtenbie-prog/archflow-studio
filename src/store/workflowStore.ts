@@ -1519,7 +1519,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
           return;
         }
       } else if (node.type === 'imageUpscalerNode') {
-        upstreamImage = get().getUpstreamImage(nodeId, 'image-in');
+        upstreamImage =
+          get().getUpstreamImage(nodeId, 'image-in') ||
+          ((node.data as { localImageUrl?: string | null }).localImageUrl ?? null);
         if (!upstreamImage) {
           get().showToast('Connect an Image source to Image Upscaler first', 'error');
           return;
@@ -1685,6 +1687,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
               provider: node.data.provider ?? 'mock',
               scale: node.data.scale,
               creativity: node.data.creativity,
+              prompt: node.data.prompt ?? undefined,
+              structureStrength: node.data.structureStrength,
+              seed: node.data.seedLocked ? node.data.seed ?? undefined : undefined,
               workflowId:
                 node.data.workflowId?.trim() ||
                 apiSettings.runninghubDefaultWorkflowId.trim() ||

@@ -13,6 +13,7 @@ export function mapAspectRatioToFalSize(aspectRatio: AspectRatio): string {
     case '16:9':
       return 'landscape_16_9';
     case '4:3':
+    case '3:2':
       return 'landscape_4_3';
     case '1:1':
       return 'square_hd';

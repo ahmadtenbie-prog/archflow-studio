@@ -90,6 +90,24 @@ interface GenerateRequestBody {
   referenceImageUrl?: string | null;
   workflowId?: string;
   idempotencyKey?: string;
+  resolution?: string;
+  structureStrength?: number;
+  styleAdherence?: number;
+  seed?: number | null;
+}
+
+function clampPercent(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function sanitizeSeed(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(0, Math.min(2_147_483_647, Math.floor(value)));
+}
+
+export async function GET() {
+  return NextResponse.json({ ok: true, credits: IMAGE_GENERATE_CREDITS });
 }
 
 export async function POST(request: Request) {
@@ -190,6 +208,14 @@ export async function POST(request: Request) {
       model,
       refImageUrl,
       workflowId,
+      advanced: {
+        resolution: ['1K', '2K', '4K'].includes(body.resolution ?? '')
+          ? body.resolution
+          : undefined,
+        structureStrength: clampPercent(body.structureStrength),
+        styleAdherence: clampPercent(body.styleAdherence),
+        seed: sanitizeSeed(body.seed),
+      },
       apiKey: rhKey,
       baseUrl: rhBaseUrl,
     });

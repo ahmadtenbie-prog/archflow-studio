@@ -1,386 +1,537 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
-import { AlertCircle, ChevronDown, Cpu, Loader2, Maximize2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUp,
+  Cpu,
+  ImageIcon,
+  Loader2,
+  Minus,
+  Plus,
+  Settings2,
+  Type,
+} from 'lucide-react';
 import type {
   AspectRatio,
-  ExecutionProvider,
   GeneratorModel,
   ImageGeneratorFlowNode,
+  RenderResolution,
 } from '@/types/workflow';
-import { PORT_COLORS } from '@/lib/constants';
+import { compressImageToObjectUrl } from '@/lib/imageCompression';
+import { useServerCreditCost } from '@/lib/useServerCreditCost';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
-import { NodeRunButton, NodeShell } from './NodeShell';
 import { TypedHandle } from './TypedHandle';
+import {
+  AdvancedPopover,
+  GLASS_BADGE,
+  GLASS_PILL,
+  GlassSelect,
+  MEDIA_PLACEHOLDER_SRC,
+  MediaNodeTitle,
+  MediaNodeToolbar,
+  POPOVER_INPUT,
+  RefThumb,
+  SliderField,
+  downloadImage,
+  statusLabel,
+  useDismiss,
+} from './media-card/MediaCardParts';
 
-const ASPECT_RATIO_OPTIONS: {
-  value: AspectRatio;
-  label: string;
-  w: number;
-  h: number;
-}[] = [
-  { value: '16:9', label: '16:9', w: 16, h: 9 },
-  { value: '4:3', label: '4:3', w: 14, h: 11 },
-  { value: '1:1', label: '1:1', w: 12, h: 12 },
-  { value: '3:4', label: '3:4', w: 11, h: 14 },
-  { value: '9:16', label: '9:16', w: 9, h: 16 },
+const ASPECT_RATIOS: { value: AspectRatio; w: number; h: number }[] = [
+  { value: '3:2', w: 3, h: 2 },
+  { value: '16:9', w: 16, h: 9 },
+  { value: '4:3', w: 4, h: 3 },
+  { value: '1:1', w: 1, h: 1 },
+  { value: '9:16', w: 9, h: 16 },
 ];
 
-const MODELS: GeneratorModel[] = ['Flux Dev', 'Flux Pro', 'Nano Banana'];
-const GENERATE_CREDIT_COST = 7;
+const RESOLUTION_LONG_SIDE: Record<RenderResolution, number> = {
+  '1K': 1264,
+  '2K': 2528,
+  '4K': 5056,
+};
 
-function AspectRatioFrameIcon({ ratio }: { ratio: AspectRatio }) {
-  const opt =
-    ASPECT_RATIO_OPTIONS.find((o) => o.value === ratio) ??
-    ASPECT_RATIO_OPTIONS[0];
-  return (
-    <span className="inline-flex items-center justify-center w-4 h-4 shrink-0">
-      <span
-        className="rounded-[2px] border-[1.5px] border-current"
-        style={{ width: opt.w, height: opt.h }}
-      />
-    </span>
-  );
+const MODEL_OPTIONS: { value: GeneratorModel; label: string }[] = [
+  { value: 'Flux Dev', label: 'RunningHub · Flux Dev' },
+  { value: 'Flux Pro', label: 'RunningHub · Flux Pro' },
+  { value: 'Nano Banana', label: 'RunningHub · Nano Banana' },
+];
+
+// Display fallback only; the authoritative value comes from GET /api/generate (billingGuard).
+const IMAGE_GENERATE_CREDITS = 7;
+const MAX_REFS = 4;
+const MAX_BATCH = 4;
+
+function ratioDims(ratio: AspectRatio) {
+  return ASPECT_RATIOS.find((r) => r.value === ratio) ?? { value: '16:9', w: 16, h: 9 };
 }
 
-export function ImageGeneratorNode({
-  id,
-  data,
-  selected,
-}: NodeProps<ImageGeneratorFlowNode>) {
+function outputDimensions(ratio: AspectRatio, resolution: RenderResolution) {
+  const { w, h } = ratioDims(ratio);
+  const long = RESOLUTION_LONG_SIDE[resolution];
+  const short = Math.round((long * Math.min(w, h)) / Math.max(w, h) / 16) * 16;
+  return w >= h ? `${long} × ${short}` : `${short} × ${long}`;
+}
+
+export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGeneratorFlowNode>) {
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
+  const deleteNode = useWorkflowStore((s) => s.deleteNode);
+  const deleteEdge = useWorkflowStore((s) => s.deleteEdge);
+  const edges = useWorkflowStore((s) => s.edges);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
   const showToast = useWorkflowStore((s) => s.showToast);
   const apiSettings = useWorkflowStore((s) => s.apiSettings);
-  const configuredProviders = useWorkflowStore((s) => s.configuredProviders);
   const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
-  const upstreamRefImage = useWorkflowStore((s) =>
-    s.getUpstreamImage(id, 'image-ref-in')
-  );
+  const upstreamRefImage = useWorkflowStore((s) => s.getUpstreamImage(id, 'image-ref-in'));
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
+  const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
-  const [ratioMenuOpen, setRatioMenuOpen] = useState(false);
-  const ratioMenuRef = useRef<HTMLDivElement>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const closeAdvanced = useCallback(() => setAdvancedOpen(false), []);
+  const popoverRef = useDismiss<HTMLDivElement>(advancedOpen, closeAdvanced);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const provider: ExecutionProvider = data.provider ?? 'runninghub';
-
-  useEffect(() => {
-    if (!ratioMenuOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ratioMenuRef.current?.contains(e.target as Node)) {
-        setRatioMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [ratioMenuOpen]);
+  const aspectRatio: AspectRatio = data.aspectRatio ?? '3:2';
+  const resolution: RenderResolution = data.resolution ?? '1K';
+  const batchCount = Math.min(MAX_BATCH, Math.max(1, data.batchCount ?? 1));
+  const localRefs = data.referenceImages ?? [];
+  const promptValue = data.prompt ?? upstreamText ?? '';
+  const followsUpstream = data.prompt == null && !!upstreamText;
+  const running = data.status === 'running';
+  const totalCost = unitCost * batchCount;
+  const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
   const openLightbox = () => {
     if (!data.outputUrl) return;
-    setLightboxImage({
-      url: data.outputUrl,
-      title: `${data.model} • ${data.aspectRatio} Architectural Render`,
+    setLightboxImage({ url: data.outputUrl, title: `${data.model} • ${aspectRatio} Architectural Render` });
+  };
+
+  const disconnectRefEdge = () => {
+    const edge = edges.find((e) => e.target === id && e.targetHandle === 'image-ref-in');
+    if (edge) deleteEdge(edge.id);
+  };
+
+  const handleAddReference = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const room = MAX_REFS - localRefs.length;
+    if (room <= 0) {
+      showToast(`الحد الأقصى ${MAX_REFS} صور مرجعية`, 'error');
+      return;
+    }
+    try {
+      const results = await Promise.all(
+        Array.from(files)
+          .filter((f) => f.type.startsWith('image/'))
+          .slice(0, room)
+          .map((f) => compressImageToObjectUrl(f))
+      );
+      updateNodeData(id, { referenceImages: [...localRefs, ...results.map((r) => r.objectUrl)] });
+    } catch {
+      showToast('تعذر قراءة الصورة المرجعية', 'error');
+    }
+  };
+
+  const requestOne = async (prompt: string, refImageUrl: string | null, seed: number | undefined) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiSettings.runninghubKey.trim()) headers['x-runninghub-key'] = apiSettings.runninghubKey.trim();
+    if (apiSettings.runninghubBaseUrl.trim()) headers['x-runninghub-base-url'] = apiSettings.runninghubBaseUrl.trim();
+
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        prompt,
+        aspectRatio,
+        model: data.model,
+        refImageUrl,
+        resolution,
+        structureStrength: data.structureStrength,
+        styleAdherence: data.styleAdherence,
+        seed,
+        workflowId: data.workflowId?.trim() || apiSettings.runninghubDefaultWorkflowId.trim() || undefined,
+      }),
     });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      imageUrl?: string;
+      creditsUsed?: number;
+      error?: string;
+      refunded?: boolean;
+    };
+    if (!res.ok || !json.ok || !json.imageUrl) {
+      const base = json.error || 'تعذر توليد الصورة عبر RunningHub';
+      throw new Error(json.refunded ? `${base} — تم استرداد النقاط المحجوزة دون نقصان` : base);
+    }
+    return { imageUrl: json.imageUrl, creditsUsed: json.creditsUsed ?? unitCost };
   };
 
   const handleGenerate = async () => {
-    if (data.status === 'running') return;
-
-    const prompt = upstreamText?.trim() ?? '';
-    if (!prompt && !upstreamRefImage) {
-      const msg = 'يرجى توصيل برومبت نصي أو صورة مرجعية أولاً';
+    if (running) return;
+    const prompt = promptValue.trim();
+    const refImageUrl = upstreamRefImage ?? localRefs[0] ?? null;
+    if (!prompt && !refImageUrl) {
+      const msg = 'اكتب برومبت أو أضف صورة مرجعية أولاً';
       updateNodeData(id, { errorMessage: msg });
       showToast(msg, 'error');
       return;
     }
 
-    updateNodeData(id, {
-      status: 'running',
-      progress: 12,
-      errorMessage: null,
-    });
+    let seed: number | undefined;
+    if (data.seedLocked) {
+      seed = data.seed ?? Math.floor(Math.random() * 2_147_483_647);
+      if (data.seed == null) updateNodeData(id, { seed });
+    }
 
-    let pct = 12;
+    updateNodeData(id, { status: 'running', progress: 8, errorMessage: null });
+    let pct = 8;
     const timer = setInterval(() => {
-      pct = Math.min(90, pct + 4);
+      pct = Math.min(92, pct + 3);
       updateNodeData(id, { progress: pct });
     }, 800);
 
+    const outputs: string[] = [];
+    let creditsUsed = 0;
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (apiSettings.runninghubKey.trim()) {
-        headers['x-runninghub-key'] = apiSettings.runninghubKey.trim();
+      for (let i = 0; i < batchCount; i++) {
+        const result = await requestOne(prompt, refImageUrl, seed === undefined ? undefined : seed + i);
+        outputs.push(result.imageUrl);
+        creditsUsed += result.creditsUsed;
+        updateNodeData(id, { outputUrl: result.imageUrl, outputUrls: [...outputs] });
       }
-      if (apiSettings.runninghubBaseUrl.trim()) {
-        headers['x-runninghub-base-url'] = apiSettings.runninghubBaseUrl.trim();
-      }
-
-      const res = await fetch('/api/generate', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          prompt,
-          aspectRatio: data.aspectRatio,
-          model: data.model,
-          refImageUrl: upstreamRefImage,
-          workflowId:
-            data.workflowId?.trim() ||
-            apiSettings.runninghubDefaultWorkflowId.trim() ||
-            undefined,
-        }),
-      });
-
-      const json = (await res.json()) as {
-        ok?: boolean;
-        imageUrl?: string;
-        remainingCredits?: number;
-        creditsUsed?: number;
-        error?: string;
-        refunded?: boolean;
-      };
-
-      if (!res.ok || !json.ok || !json.imageUrl) {
-        const errBase = json.error || 'تعذر توليد الصورة عبر RunningHub';
-        const fullErr = json.refunded
-          ? `${errBase} — تم استرداد النقاط المحجوزة دون نقصان`
-          : errBase;
-        throw new Error(fullErr);
-      }
-
-      updateNodeData(id, {
-        outputUrl: json.imageUrl,
-        status: 'completed',
-        progress: 100,
-        creditCost: json.creditsUsed ?? GENERATE_CREDIT_COST,
-        errorMessage: null,
-      });
-
-      await refreshWallet();
-      showToast('تم توليد الصورة المعمارية بنجاح', 'success');
+      updateNodeData(id, { status: 'completed', progress: 100, creditCost: creditsUsed, errorMessage: null });
+      showToast(batchCount > 1 ? `تم توليد ${outputs.length} صور بنجاح` : 'تم توليد الصورة المعمارية بنجاح', 'success');
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'فشل توليد الصورة — تم استرداد النقاط';
+      const msg = err instanceof Error ? err.message : 'فشل توليد الصورة — تم استرداد النقاط';
       updateNodeData(id, {
-        status: 'error',
-        progress: 0,
+        status: outputs.length ? 'completed' : 'error',
+        progress: outputs.length ? 100 : 0,
         errorMessage: msg,
       });
-      await refreshWallet();
       showToast(msg, 'error');
     } finally {
       clearInterval(timer);
+      await refreshWallet();
     }
   };
 
   return (
-    <NodeShell
-      id={id}
-      title={data.label || 'Image Generator'}
-      icon={<Cpu className="w-3.5 h-3.5" />}
-      selected={selected}
-      widthClass="w-[380px]"
-      accentDotColor={PORT_COLORS.image}
-    >
-      {/* RunningHub Workflow ID */}
-      <div dir="rtl" className="space-y-1">
-        <div className="flex items-center justify-between">
-          <label className="block text-[10px] font-semibold text-[var(--af-text-subtle)]">
-            RunningHub Workflow ID
-          </label>
-          <span className="text-[10px] text-emerald-400 font-medium">
-            {configuredProviders.runninghub || apiSettings.runninghubKey
-              ? '● متصل'
-              : 'مفتاح السيرفر'}
-          </span>
-        </div>
-        <input
-          type="text"
-          dir="ltr"
-          value={data.workflowId ?? ''}
-          onChange={(e) =>
-            updateNodeData(id, {
-              workflowId: e.target.value,
-              provider: 'runninghub' as ExecutionProvider,
-            })
+    <div className="relative w-[420px]" dir="ltr">
+      {selected && (
+        <MediaNodeToolbar
+          running={running}
+          onRun={handleGenerate}
+          onPreview={data.outputUrl ? openLightbox : undefined}
+          onCopyPrompt={
+            promptValue.trim()
+              ? () => {
+                  navigator.clipboard.writeText(promptValue).then(
+                    () => showToast('تم نسخ البرومبت', 'success'),
+                    () => showToast('تعذر النسخ', 'error')
+                  );
+                }
+              : undefined
           }
-          placeholder={
-            apiSettings.runninghubDefaultWorkflowId ||
-            'اختياري إذا كان مضبوطاً على السيرفر'
-          }
-          className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] font-mono placeholder:text-[var(--af-text-subtle)] focus:outline-none focus:border-[var(--af-accent)]"
+          onDownload={data.outputUrl ? () => downloadImage(data.outputUrl!, `archflow-render-${id}.png`) : undefined}
+          onDelete={() => deleteNode(id)}
+          menuItems={[
+            {
+              label: 'مسح الصورة الناتجة',
+              disabled: !data.outputUrl,
+              onSelect: () => updateNodeData(id, { outputUrl: null, outputUrls: [], status: 'idle', progress: 0 }),
+            },
+            {
+              label: 'إعادة ربط البرومبت بالعقدة السابقة',
+              disabled: data.prompt == null,
+              onSelect: () => updateNodeData(id, { prompt: null }),
+            },
+            {
+              label: 'مسح الصور المرجعية',
+              disabled: localRefs.length === 0,
+              onSelect: () => updateNodeData(id, { referenceImages: [] }),
+            },
+          ]}
         />
-      </div>
+      )}
 
-      {/* Controls Grid */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div ref={ratioMenuRef} className="relative space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-            Aspect Ratio
-          </label>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setRatioMenuOpen((v) => !v);
-            }}
-            className="nodrag nowheel w-full flex items-center justify-between rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] hover:border-[var(--af-border-strong)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
-          >
-            <span className="flex items-center gap-2 text-[var(--af-text)]">
-              <AspectRatioFrameIcon ratio={data.aspectRatio} />
-              <span>{data.aspectRatio}</span>
-            </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[var(--af-text-subtle)]" />
-          </button>
-
-          {ratioMenuOpen && (
-            <div className="nodrag nowheel absolute left-0 right-0 top-full mt-1 z-30 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl py-1">
-              {ASPECT_RATIO_OPTIONS.map((opt) => {
-                const active = data.aspectRatio === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateNodeData(id, { aspectRatio: opt.value });
-                      setRatioMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--af-accent)]/15 text-[var(--af-accent)] font-semibold'
-                        : 'text-[var(--af-text)] hover:bg-[var(--af-surface-2)]'
-                    }`}
-                  >
-                    <AspectRatioFrameIcon ratio={opt.value} />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-1">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--af-text-subtle)]">
-            Model
-          </label>
-          <select
-            value={data.model}
-            onChange={(e) =>
-              updateNodeData(id, { model: e.target.value as GeneratorModel })
-            }
-            className="nodrag nowheel w-full rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] px-2.5 py-1.5 text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] cursor-pointer"
-          >
-            {MODELS.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Hidden/kept provider info for type compatibility */}
-      <input type="hidden" value={provider} readOnly />
-
-      <NodeRunButton
-        status={data.status}
-        progress={data.progress}
-        creditCost={GENERATE_CREDIT_COST}
-        onRun={handleGenerate}
-        label="Generate"
+      <MediaNodeTitle
+        icon={<Cpu className="w-3.5 h-3.5" />}
+        value={data.label || 'Image Generator'}
+        onChange={(label) => updateNodeData(id, { label })}
       />
 
-      {data.errorMessage && (
+      <div
+        className={`relative rounded-2xl border-2 bg-[var(--af-node-bg)] shadow-2xl transition-colors ${
+          selected ? 'border-[var(--af-accent)]' : 'border-[var(--af-border)]'
+        }`}
+      >
         <div
-          dir="rtl"
-          className="flex items-start gap-1.5 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400"
+          className="relative overflow-hidden rounded-[14px]"
+          style={{ aspectRatio: `${ratioW} / ${ratioH}`, minHeight: 300 }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            openLightbox();
+          }}
         >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={data.outputUrl || MEDIA_PLACEHOLDER_SRC}
+            alt={data.outputUrl ? 'Generated architectural render' : ''}
+            className={`absolute inset-0 w-full h-full object-cover ${data.outputUrl ? 'cursor-zoom-in' : 'opacity-70'}`}
+          />
+
+          {running && (
+            <div className="absolute inset-0 bg-black/30 flex items-center justify-center" aria-hidden="true">
+              <Loader2 className="w-7 h-7 text-white animate-spin" />
+            </div>
+          )}
+
+          <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+            <span className={GLASS_BADGE}>{outputDimensions(aspectRatio, resolution)}</span>
+            <span className={GLASS_BADGE} dir="rtl" role="status">
+              {statusLabel(data.status, data.progress, 'جاري التوليد...')}
+            </span>
+          </div>
+
+          {(data.outputUrls?.length ?? 0) > 1 && (
+            <div className="absolute top-12 left-3 flex gap-1.5">
+              {data.outputUrls!.map((url, i) => (
+                <button
+                  key={url}
+                  type="button"
+                  aria-label={`عرض النسخة ${i + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateNodeData(id, { outputUrl: url });
+                  }}
+                  className={`nodrag w-2 h-2 rounded-full cursor-pointer ${url === data.outputUrl ? 'bg-white' : 'bg-white/40'}`}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/60 to-transparent pointer-events-none" />
+
+          <div className="absolute inset-x-0 bottom-0 p-3.5 flex flex-col gap-2.5">
+            {/* Row 1: references */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="إضافة صورة مرجعية"
+                title="إضافة صورة مرجعية"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="nodrag w-9 h-9 shrink-0 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  void handleAddReference(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              {upstreamRefImage && (
+                <RefThumb src={upstreamRefImage} alt="الصورة المرجعية المتصلة" linked onRemove={disconnectRefEdge} />
+              )}
+              {localRefs.map((src, i) => (
+                <RefThumb
+                  key={`${i}-${src.slice(-16)}`}
+                  src={src}
+                  alt={`صورة مرجعية ${i + 1}`}
+                  onRemove={() => updateNodeData(id, { referenceImages: localRefs.filter((_, j) => j !== i) })}
+                />
+              ))}
+            </div>
+
+            {/* Row 2: prompt */}
+            <div className="relative">
+              <label htmlFor={`prompt-${id}`} className="sr-only">
+                البرومبت
+              </label>
+              <textarea
+                id={`prompt-${id}`}
+                dir="auto"
+                rows={2}
+                value={promptValue}
+                onChange={(e) => updateNodeData(id, { prompt: e.target.value })}
+                placeholder="صف المشهد المعماري الذي تريد توليده..."
+                className="nodrag nowheel w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-white/50 focus:outline-none"
+              />
+              {followsUpstream && (
+                <span className="absolute -top-4 right-0 text-[10px] text-white/60" dir="rtl">
+                  من Prompt Enhancer
+                </span>
+              )}
+            </div>
+
+            {/* Row 3: settings capsules + run */}
+            <div className="flex items-center gap-1.5">
+              <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
+                <div className={`${GLASS_PILL} px-1`} role="group" aria-label="عدد النسخ">
+                  <button
+                    type="button"
+                    aria-label="تقليل عدد النسخ"
+                    disabled={batchCount <= 1}
+                    onClick={() => updateNodeData(id, { batchCount: batchCount - 1 })}
+                    className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="tabular-nums w-5 text-center">x{batchCount}</span>
+                  <button
+                    type="button"
+                    aria-label="زيادة عدد النسخ"
+                    disabled={batchCount >= MAX_BATCH}
+                    onClick={() => updateNodeData(id, { batchCount: batchCount + 1 })}
+                    className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+                <GlassSelect
+                  ariaLabel="النموذج"
+                  value={data.model}
+                  options={MODEL_OPTIONS}
+                  onChange={(model) => updateNodeData(id, { model, provider: 'runninghub' })}
+                />
+                <GlassSelect
+                  ariaLabel="نسبة الأبعاد"
+                  value={aspectRatio}
+                  options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.value }))}
+                  onChange={(value) => updateNodeData(id, { aspectRatio: value })}
+                />
+                <GlassSelect
+                  ariaLabel="الدقة"
+                  value={resolution}
+                  options={(['1K', '2K', '4K'] as RenderResolution[]).map((r) => ({ value: r, label: r }))}
+                  onChange={(value) => updateNodeData(id, { resolution: value })}
+                />
+                <button
+                  type="button"
+                  aria-label="الإعدادات المتقدمة"
+                  aria-expanded={advancedOpen}
+                  title="Magnific Spaces"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAdvancedOpen((v) => !v);
+                  }}
+                  className={`${GLASS_PILL} w-8 justify-center px-0 cursor-pointer`}
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className={GLASS_BADGE} dir="rtl">
+                  {totalCost} نقاط
+                </span>
+                <button
+                  type="button"
+                  aria-label={`توليد (${totalCost} نقاط)`}
+                  disabled={running}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleGenerate();
+                  }}
+                  className="nodrag w-9 h-9 rounded-full bg-[var(--af-accent)] text-white flex items-center justify-center shadow-lg hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                >
+                  {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {advancedOpen && (
+          <AdvancedPopover popoverRef={popoverRef} onClose={closeAdvanced} title="Magnific Spaces">
+            <label className="block">
+              <span className="block text-[11px] text-[var(--af-text-muted)] mb-1">Workflow ID</span>
+              <input
+                type="text"
+                dir="ltr"
+                value={data.workflowId ?? ''}
+                onChange={(e) => updateNodeData(id, { workflowId: e.target.value, provider: 'runninghub' })}
+                placeholder={apiSettings.runninghubDefaultWorkflowId || 'اختياري إذا كان مضبوطاً على السيرفر'}
+                className={POPOVER_INPUT}
+              />
+            </label>
+            <SliderField
+              label="Structure Strength"
+              value={data.structureStrength ?? 50}
+              onChange={(v) => updateNodeData(id, { structureStrength: v })}
+            />
+            <SliderField
+              label="Style Adherence"
+              value={data.styleAdherence ?? 50}
+              onChange={(v) => updateNodeData(id, { styleAdherence: v })}
+            />
+            <SeedFields
+              seed={data.seed ?? null}
+              locked={!!data.seedLocked}
+              onChange={(patch) => updateNodeData(id, patch)}
+            />
+          </AdvancedPopover>
+        )}
+
+        <TypedHandle id="text-in" type="target" portType="text" position={Position.Left} label="Prompt" top="38%" variant="orb" icon={<Type className="w-3.5 h-3.5" />} />
+        <TypedHandle id="image-ref-in" type="target" portType="image" position={Position.Left} label="Ref Image" top="62%" variant="orb" icon={<ImageIcon className="w-3.5 h-3.5" />} />
+        <TypedHandle id="image-out" type="source" portType="image" position={Position.Right} label="Render" top="50%" variant="orb" icon={<ImageIcon className="w-3.5 h-3.5" />} />
+      </div>
+
+      {data.errorMessage && (
+        <div dir="rtl" className="mt-2 flex items-start gap-1.5 rounded-xl bg-red-500/10 border border-red-500/30 px-2.5 py-2 text-[11px] text-red-400">
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span className="leading-snug">{data.errorMessage}</span>
         </div>
       )}
+    </div>
+  );
+}
 
-      {/* Preview */}
-      <div
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          openLightbox();
-        }}
-        title={data.outputUrl ? 'Double-click to open Lightbox' : undefined}
-        className={`relative rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] flex-1 min-h-[150px] flex items-center justify-center ${
-          data.outputUrl ? 'cursor-zoom-in' : ''
-        }`}
-      >
-        {data.status === 'running' ? (
-          <div
-            dir="rtl"
-            className="flex flex-col items-center justify-center gap-2 px-4 text-center"
-          >
-            <Loader2 className="w-5 h-5 animate-spin text-[var(--af-accent)]" />
-            <span className="text-[11px] text-[var(--af-text-muted)]">
-              جاري التوليد عبر RunningHub...
-            </span>
-          </div>
-        ) : data.outputUrl ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={data.outputUrl}
-              alt="Generated architectural render"
-              className="w-full h-full object-cover"
-            />
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openLightbox();
-              }}
-              title="Open fullscreen Lightbox"
-              className="nodrag absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 border border-white/20 text-zinc-100 hover:text-[var(--af-accent)] hover:border-[var(--af-accent)] transition-colors cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </>
-        ) : (
-          <span
-            dir="rtl"
-            className="text-[11px] text-[var(--af-text-subtle)] px-4 text-center"
-          >
-            اضغط Generate لبدء التوليد المعماري
-          </span>
-        )}
-      </div>
-
-      {/* Typed Ports */}
-      <TypedHandle
-        id="text-in"
-        type="target"
-        portType="text"
-        position={Position.Left}
-        label="Prompt"
-        top="32%"
-      />
-      <TypedHandle
-        id="image-ref-in"
-        type="target"
-        portType="image"
-        position={Position.Left}
-        label="Ref Image"
-        top="56%"
-      />
-      <TypedHandle
-        id="image-out"
-        type="source"
-        portType="image"
-        position={Position.Right}
-        label="Render"
-        top="50%"
-      />
-    </NodeShell>
+export function SeedFields({
+  seed,
+  locked,
+  onChange,
+}: {
+  seed: number | null;
+  locked: boolean;
+  onChange: (patch: { seed?: number | null; seedLocked?: boolean }) => void;
+}) {
+  return (
+    <div className="flex items-end gap-2">
+      <label className="block flex-1">
+        <span className="block text-[11px] text-[var(--af-text-muted)] mb-1">Seed</span>
+        <input
+          type="number"
+          dir="ltr"
+          min={0}
+          value={seed ?? ''}
+          placeholder="عشوائي"
+          onChange={(e) => onChange({ seed: e.target.value === '' ? null : Number(e.target.value) })}
+          className={POPOVER_INPUT}
+        />
+      </label>
+      <label className="flex items-center gap-1.5 text-[11px] text-[var(--af-text-muted)] pb-2 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={locked}
+          onChange={(e) => onChange({ seedLocked: e.target.checked })}
+          className="nodrag accent-[var(--af-accent)]"
+        />
+        تثبيت
+      </label>
+    </div>
   );
 }

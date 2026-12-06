@@ -4,6 +4,7 @@ import {
   getMockUpscaledImage,
   runRunningHubWorkflow,
 } from '@/lib/server/providers';
+import { getCreditCostForAction } from '@/lib/ai/billingGuard';
 
 export const maxDuration = 120;
 
@@ -13,6 +14,16 @@ interface UpscaleRequestBody {
   scale?: UpscaleScale;
   creativity?: number;
   workflowId?: string;
+  prompt?: string;
+  structureStrength?: number;
+  seed?: number | null;
+}
+
+export async function GET() {
+  return NextResponse.json({
+    ok: true,
+    credits: getCreditCostForAction('image_upscale'),
+  });
 }
 
 export async function POST(request: Request) {
@@ -90,6 +101,13 @@ export async function POST(request: Request) {
           image_url: imageUrl,
           upscale_factor: scale === '4x' ? 4 : 2,
           creativity: Math.max(0, Math.min(1, creativity / 100)),
+          ...(body.prompt?.trim() ? { prompt: body.prompt.trim().slice(0, 2000) } : {}),
+          ...(typeof body.structureStrength === 'number'
+            ? { resemblance: Math.max(0, Math.min(1, body.structureStrength / 100)) }
+            : {}),
+          ...(typeof body.seed === 'number' && Number.isFinite(body.seed)
+            ? { seed: Math.max(0, Math.floor(body.seed)) }
+            : {}),
         }),
       });
 
