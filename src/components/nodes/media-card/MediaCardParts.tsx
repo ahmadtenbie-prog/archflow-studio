@@ -264,6 +264,7 @@ export function RefThumb({
     <div className="relative group/thumb shrink-0">
       <button
         type="button"
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
           onClick?.();

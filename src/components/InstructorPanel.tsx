@@ -127,6 +127,7 @@ export function InstructorPanel({
 
   const [visionDailyLimit, setVisionDailyLimit] = useState(15);
   const [visionCreditCost, setVisionCreditCost] = useState(0);
+  const [visionModel, setVisionModel] = useState('openai/gpt-6-luna-saver');
   const [savingVision, setSavingVision] = useState(false);
   const [visionSaved, setVisionSaved] = useState(false);
 
@@ -260,6 +261,7 @@ export function InstructorPanel({
             ok?: boolean;
             daily_free_limit?: number;
             credit_cost?: number;
+            model?: string;
           };
           if (active && vJson.ok) {
             if (typeof vJson.daily_free_limit === 'number') {
@@ -267,6 +269,9 @@ export function InstructorPanel({
             }
             if (typeof vJson.credit_cost === 'number') {
               setVisionCreditCost(vJson.credit_cost);
+            }
+            if (typeof vJson.model === 'string' && vJson.model.trim()) {
+              setVisionModel(vJson.model.trim());
             }
           }
         }
@@ -289,6 +294,7 @@ export function InstructorPanel({
         body: JSON.stringify({
           daily_free_limit: visionDailyLimit,
           credit_cost: visionCreditCost,
+          model: visionModel.trim() || 'openai/gpt-6-luna-saver',
         }),
       });
       const json = (await res.json()) as { ok?: boolean };
@@ -1186,6 +1192,19 @@ export function InstructorPanel({
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              موديل الرؤية (Model)
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              value={visionModel}
+              onChange={(e) => setVisionModel(e.target.value)}
+              placeholder="openai/gpt-6-luna-saver"
+              className="w-56 px-3 py-1.5 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
           <div className="space-y-1">
             <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
               الحد اليومي / طالب

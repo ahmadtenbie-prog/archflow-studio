@@ -4,6 +4,10 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
+  normalizeRunningHubApiKey,
+  sanitizeRunningHubBaseUrl,
+} from '@/lib/server/providers';
+import {
   commit_credits,
   refund_credits,
   reserve_credits,
@@ -14,6 +18,8 @@ export const maxDuration = 45;
 const MAX_DATA_URL_LENGTH = 7_000_000;
 const DEFAULT_DAILY_LIMIT = Number(process.env.VISION_PROMPT_DAILY_LIMIT ?? 15) || 15;
 const DEFAULT_CREDIT_COST = Math.max(0, Number(process.env.VISION_PROMPT_CREDIT_COST ?? 0) || 0);
+const DEFAULT_VISION_MODEL =
+  process.env.RUNNINGHUB_VISION_MODEL?.trim() || 'openai/gpt-6-luna-saver';
 
 // In-memory fallback counter when Supabase usage table is not yet migrated
 const memoryDailyUsage = new Map<string, number>();
@@ -99,19 +105,25 @@ function validateImageUrl(raw: string | null | undefined): string {
 async function getVisionSettings(): Promise<{
   dailyFreeLimit: number;
   creditCost: number;
+  model: string;
 }> {
   try {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from('vision_prompt_settings')
-      .select('daily_free_limit, credit_cost')
+      .select('*')
       .eq('id', 1)
       .maybeSingle();
 
     if (!error && data) {
+      const row = data as Record<string, unknown>;
       return {
-        dailyFreeLimit: Math.max(0, Number(data.daily_free_limit ?? DEFAULT_DAILY_LIMIT)),
-        creditCost: Math.max(0, Number(data.credit_cost ?? DEFAULT_CREDIT_COST)),
+        dailyFreeLimit: Math.max(0, Number(row.daily_free_limit ?? DEFAULT_DAILY_LIMIT)),
+        creditCost: Math.max(0, Number(row.credit_cost ?? DEFAULT_CREDIT_COST)),
+        model:
+          typeof row.model === 'string' && row.model.trim()
+            ? row.model.trim()
+            : DEFAULT_VISION_MODEL,
       };
     }
   } catch {
@@ -120,6 +132,7 @@ async function getVisionSettings(): Promise<{
   return {
     dailyFreeLimit: DEFAULT_DAILY_LIMIT,
     creditCost: DEFAULT_CREDIT_COST,
+    model: DEFAULT_VISION_MODEL,
   };
 }
 
@@ -229,18 +242,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+    const apiKey = normalizeRunningHubApiKey();
     if (!apiKey) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'مفتاح OPENROUTER_API_KEY غير مضبوط على الخادم',
+          error: 'مفتاح RUNNINGHUB_API_KEY غير مضبوط على الخادم',
         },
         { status: 503 }
       );
     }
 
-    const { dailyFreeLimit, creditCost } = await getVisionSettings();
+    const baseUrl = sanitizeRunningHubBaseUrl();
+    const { dailyFreeLimit, creditCost, model: visionModel } = await getVisionSettings();
     const usage = await checkAndIncrementDailyUsage(user.id, dailyFreeLimit);
 
     if (!usage.allowed) {
@@ -258,8 +272,8 @@ export async function POST(request: Request) {
         jobId = await reserve_credits({
           userId: user.id,
           credits: creditCost,
-          provider: 'openrouter',
-          model: 'google/gemini-2.5-flash',
+          provider: 'runninghub',
+          model: visionModel,
           idempotencyKey: `vision-prompt:${user.id}:${crypto.randomUUID()}`,
         });
       } catch (err) {
@@ -295,20 +309,14 @@ export async function POST(request: Request) {
       userContentParts.push({ type: 'image_url', image_url: { url } });
     });
 
-    const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const rhRes = await fetch(`${baseUrl}/openapi/v1/chat/completions`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://archflow.studio',
-        'X-Title': 'ArchFlow Studio',
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
-        provider: {
-          sort: 'price',
-          data_collection: 'deny',
-        },
+        model: visionModel,
         messages: [
           { role: 'system', content: VISION_ARCHITECT_SYSTEM_PROMPT },
           {
@@ -322,18 +330,18 @@ export async function POST(request: Request) {
       signal: AbortSignal.timeout(30000),
     });
 
-    if (!orRes.ok) {
-      const errText = await orRes.text().catch(() => '');
+    if (!rhRes.ok) {
+      const errText = await rhRes.text().catch(() => '');
       throw new Error(
-        `OpenRouter error (${orRes.status}): ${errText.slice(0, 180) || orRes.statusText}`
+        `Vision LLM error (${rhRes.status}): ${errText.slice(0, 180) || rhRes.statusText}`
       );
     }
 
-    const orJson = (await orRes.json()) as {
+    const rhJson = (await rhRes.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
 
-    const rawContent = orJson.choices?.[0]?.message?.content?.trim();
+    const rawContent = rhJson.choices?.[0]?.message?.content?.trim();
     if (!rawContent) {
       throw new Error('لم يُرجع النموذج نص برومبت صالح');
     }
