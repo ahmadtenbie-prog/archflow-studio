@@ -157,6 +157,11 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
     if (apiSettings.runninghubKey.trim()) headers['x-runninghub-key'] = apiSettings.runninghubKey.trim();
     if (apiSettings.runninghubBaseUrl.trim()) headers['x-runninghub-base-url'] = apiSettings.runninghubBaseUrl.trim();
 
+    const imageUrls = [
+      ...(upstreamRefImage ? [upstreamRefImage] : []),
+      ...localRefs,
+    ].slice(0, 5);
+
     const res = await fetch('/api/generate', {
       method: 'POST',
       headers,
@@ -166,6 +171,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         model: data.model,
         engineId: data.engineId || undefined,
         refImageUrl,
+        imageUrls,
         resolution,
         structureStrength: data.structureStrength,
         styleAdherence: data.styleAdherence,

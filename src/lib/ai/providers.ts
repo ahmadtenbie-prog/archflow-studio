@@ -401,3 +401,205 @@ export async function runRunningHubAiAppV2(params: {
 
   throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
 }
+
+const NANO_BANANA_ALLOWED_RATIOS = new Set([
+  'auto',
+  '1:1',
+  '16:9',
+  '9:16',
+  '4:3',
+  '3:4',
+  '3:2',
+  '2:3',
+  '5:4',
+  '4:5',
+  '21:9',
+]);
+
+export async function runNanoBananaV2(params: {
+  prompt: string;
+  aspectRatio?: string;
+  imageUrls: string[];
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ taskId: string; imageUrl: string }> {
+  const {
+    extractRunningHubErrorMessage,
+    normalizeRunningHubApiKey,
+    sanitizeRunningHubBaseUrl,
+  } = await import('@/lib/server/providers');
+
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
+  const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
+
+  if (!apiKey) {
+    console.error('[Nano Banana v2] RUNNINGHUB_API_KEY is empty or undefined');
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
+  const prompt = params.prompt.trim().slice(0, 20000);
+  if (!prompt) {
+    throw new Error('يرجى إدخال برومبت نصي لمحرك Nano Banana');
+  }
+
+  const aspectRatio =
+    params.aspectRatio && NANO_BANANA_ALLOWED_RATIOS.has(params.aspectRatio)
+      ? params.aspectRatio
+      : 'auto';
+
+  const rawImages = params.imageUrls.filter(Boolean).slice(0, 5);
+  if (rawImages.length === 0) {
+    throw new Error('محرك Nano Banana يتطلب صورة مرجعية واحدة على الأقل');
+  }
+
+  // Official RunningHub v2 File Upload spec:
+  // imageUrls accepts public file URLs, RH Upload API download_url, or Base64 data URIs.
+  const resolvedImageUrls = await Promise.all(
+    rawImages.map(async (img) => {
+      if (!img.startsWith('data:image/')) {
+        return img;
+      }
+      try {
+        const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (!match) return img;
+        const mimeType = match[1];
+        const buffer = Buffer.from(match[2], 'base64');
+        const ext = mimeType.includes('png') ? 'png' : 'jpg';
+        const form = new FormData();
+        form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
+
+        const upRes = await fetch(`${baseUrl}/openapi/v2/media/upload/binary`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: form,
+          signal: AbortSignal.timeout(20000),
+        });
+        if (upRes.ok) {
+          const upJson = (await upRes.json().catch(() => ({}))) as {
+            data?: { download_url?: string; url?: string };
+          };
+          const uploadedUrl = upJson.data?.download_url || upJson.data?.url;
+          if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+            return uploadedUrl;
+          }
+        }
+      } catch {
+        // Fall back to passing Base64 data URI directly (officially supported by RunningHub v2)
+      }
+      return img;
+    })
+  );
+
+  // 1) Submit request: POST /openapi/v2/rhart-image-v1/edit
+  const submitRes = await fetch(`${baseUrl}/openapi/v2/rhart-image-v1/edit`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      prompt,
+      aspectRatio,
+      imageUrls: resolvedImageUrls,
+    }),
+    signal: AbortSignal.timeout(25000),
+  });
+
+  if (!submitRes.ok) {
+    const errText = await submitRes.text().catch(() => '');
+    let parsedErr: unknown = null;
+    try {
+      parsedErr = JSON.parse(errText);
+    } catch {
+      // raw text
+    }
+    const detail = parsedErr
+      ? extractRunningHubErrorMessage(parsedErr, errText.slice(0, 220) || submitRes.statusText)
+      : errText.slice(0, 220) || submitRes.statusText;
+    throw new Error(`Nano Banana submit failed (${submitRes.status}): ${detail}`);
+  }
+
+  const submitJson = (await submitRes.json()) as {
+    taskId?: string;
+    status?: string;
+    errorCode?: string;
+    errorMessage?: string;
+    failedReason?: unknown;
+    results?: Array<{ url?: string; nodeId?: string; outputType?: string; text?: string | null }> | null;
+    msg?: string;
+  };
+
+  const taskId = submitJson.taskId || '';
+  const initialStatus = (submitJson.status || '').toUpperCase();
+
+  if (initialStatus === 'FAILED' || submitJson.errorCode) {
+    throw new Error(
+      extractRunningHubErrorMessage(
+        submitJson,
+        submitJson.errorMessage || `Nano Banana failed (${submitJson.errorCode || 'FAILED'})`
+      )
+    );
+  }
+
+  if (initialStatus === 'SUCCESS' && submitJson.results?.[0]?.url) {
+    return { taskId, imageUrl: submitJson.results[0].url };
+  }
+
+  if (!taskId) {
+    throw new Error(
+      extractRunningHubErrorMessage(submitJson, 'Nano Banana did not return taskId')
+    );
+  }
+
+  // 2) Query Result: POST /openapi/v2/query
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const queryRes = await fetch(`${baseUrl}/openapi/v2/query`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ taskId }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!queryRes.ok) continue;
+
+    const queryJson = (await queryRes.json()) as {
+      taskId?: string;
+      status?: string;
+      errorCode?: string;
+      errorMessage?: string;
+      failedReason?: unknown;
+      results?: Array<{ url?: string; nodeId?: string; outputType?: string; text?: string | null }> | null;
+      msg?: string;
+    };
+
+    const status = (queryJson.status || '').toUpperCase();
+
+    if (status === 'FAILED') {
+      throw new Error(
+        extractRunningHubErrorMessage(
+          queryJson,
+          queryJson.errorMessage || 'Nano Banana execution failed'
+        )
+      );
+    }
+
+    if (status === 'SUCCESS') {
+      const url = queryJson.results?.[0]?.url;
+      if (!url) {
+        throw new Error(
+          extractRunningHubErrorMessage(queryJson, 'Nano Banana completed without output URL')
+        );
+      }
+      return { taskId, imageUrl: url };
+    }
+  }
+
+  throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
+}

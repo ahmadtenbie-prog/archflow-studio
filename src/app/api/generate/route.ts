@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   generateWithRunningHub,
+  runNanoBananaV2,
   runRunningHubAiAppV2,
 } from '@/lib/ai/providers';
 import {
@@ -96,6 +97,7 @@ interface GenerateRequestBody {
   engineId?: string;
   refImageUrl?: string | null;
   referenceImageUrl?: string | null;
+  imageUrls?: string[];
   styleImageUrl?: string | null;
   workflowId?: string;
   idempotencyKey?: string;
@@ -138,15 +140,27 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => ({}))) as GenerateRequestBody;
     const prompt = body.prompt?.trim() ?? '';
-    const aspectRatio = body.aspectRatio?.trim() || '16:9';
+    const aspectRatio = body.aspectRatio?.trim() || 'auto';
     const model = body.model?.trim() || 'Flux';
     const engineId = body.engineId?.trim();
 
     let refImageUrl: string | undefined;
     let styleImageUrl: string | undefined;
+    const validatedImageUrls: string[] = [];
     try {
       refImageUrl = validateRefImage(body.refImageUrl ?? body.referenceImageUrl);
       styleImageUrl = validateRefImage(body.styleImageUrl);
+      if (Array.isArray(body.imageUrls)) {
+        for (const rawImg of body.imageUrls.slice(0, 5)) {
+          const valid = validateRefImage(rawImg);
+          if (valid && !validatedImageUrls.includes(valid)) {
+            validatedImageUrls.push(valid);
+          }
+        }
+      }
+      if (refImageUrl && !validatedImageUrls.includes(refImageUrl)) {
+        validatedImageUrls.unshift(refImageUrl);
+      }
     } catch (err) {
       return NextResponse.json(
         {
@@ -157,7 +171,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!prompt && !refImageUrl) {
+    if (!prompt && validatedImageUrls.length === 0) {
       return NextResponse.json(
         {
           ok: false,
@@ -193,11 +207,31 @@ export async function POST(request: Request) {
       }
     }
 
+    const isNanoBanana = !activeEngine && model === 'Nano Banana';
+
+    if (isNanoBanana) {
+      if (!prompt) {
+        return NextResponse.json(
+          { ok: false, error: 'يرجى كتابة برومبت نصي لتشغيل محرك Nano Banana' },
+          { status: 400 }
+        );
+      }
+      if (validatedImageUrls.length === 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'محرك Nano Banana يتطلب إرفاق أو توصيل صورة مرجعية واحدة على الأقل',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const workflowId =
       body.workflowId?.trim() ||
       process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
 
-    if (!rhKey || (!activeEngine && !workflowId)) {
+    if (!rhKey || (!activeEngine && !isNanoBanana && !workflowId)) {
       return NextResponse.json(
         {
           ok: false,
@@ -284,12 +318,20 @@ export async function POST(request: Request) {
         apiKey: rhKey,
         baseUrl: rhBaseUrl,
       });
+    } else if (isNanoBanana) {
+      rhResult = await runNanoBananaV2({
+        prompt,
+        aspectRatio,
+        imageUrls: validatedImageUrls,
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
     } else {
       rhResult = await generateWithRunningHub({
         prompt,
         aspectRatio,
         model,
-        refImageUrl,
+        refImageUrl: validatedImageUrls[0],
         imageNodeId: process.env.RUNNINGHUB_IMAGE_NODE_ID?.trim(),
         promptNodeId: process.env.RUNNINGHUB_PROMPT_NODE_ID?.trim(),
         workflowId,
