@@ -153,6 +153,43 @@ export function normalizeRunningHubApiKey(raw?: string): string {
   return candidate.trim().replace(/^["']|["']$/g, '').trim();
 }
 
+async function uploadToSupabaseTempFallback(
+  buffer: Buffer,
+  mimeType: string,
+  ext: string
+): Promise<string> {
+  const { randomUUID } = await import('node:crypto');
+  const { createAdminClient } = await import('@/lib/supabase/admin');
+  const admin = createAdminClient();
+  const bucket = 'temp-uploads';
+
+  const { data: buckets } = await admin.storage.listBuckets();
+  const exists = buckets?.some((b) => b.name === bucket);
+  if (!exists) {
+    const { error: createErr } = await admin.storage.createBucket(bucket, {
+      public: true,
+    });
+    if (createErr && !createErr.message.toLowerCase().includes('already exists')) {
+      throw new Error(`Supabase temp bucket creation failed: ${createErr.message}`);
+    }
+  }
+
+  const filePath = `${randomUUID()}.${ext}`;
+  const { error: uploadErr } = await admin.storage
+    .from(bucket)
+    .upload(filePath, buffer, { contentType: mimeType, upsert: false });
+
+  if (uploadErr) {
+    throw new Error(`Supabase temp upload failed: ${uploadErr.message}`);
+  }
+
+  const { data: publicData } = admin.storage.from(bucket).getPublicUrl(filePath);
+  if (!publicData?.publicUrl) {
+    throw new Error('Supabase temp upload did not return a publicUrl');
+  }
+  return publicData.publicUrl;
+}
+
 export async function uploadImageToRunningHub(params: {
   dataUrl: string;
   apiKey?: string;
@@ -161,7 +198,7 @@ export async function uploadImageToRunningHub(params: {
   const envKey = (process.env.RUNNINGHUB_API_KEY || '').trim().replace(/^["']|["']$/g, '').trim();
   const apiKey = envKey || normalizeRunningHubApiKey(params.apiKey);
   if (!apiKey) {
-    console.error('[RunningHub Upload] RUNNINGHUB_API_KEY is empty or undefined');
+    console.error('[RunningHub Upload v2] RUNNINGHUB_API_KEY is empty or undefined');
     throw new Error('MISSING_RUNNINGHUB_CONFIG');
   }
 
@@ -173,53 +210,65 @@ export async function uploadImageToRunningHub(params: {
   const buffer = Buffer.from(match[2], 'base64');
   const ext = mimeType.includes('png') ? 'png' : 'jpg';
   const form = new FormData();
-  form.append('apiKey', apiKey);
-  form.append('fileType', 'image');
   form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
 
-  const uploadUrl = `${params.baseUrl}/task/openapi/upload`;
-  const uploadHost = new URL(uploadUrl).host || 'www.runninghub.ai';
-  const res = await fetch(uploadUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Host: uploadHost,
-    },
-    body: form,
-    signal: AbortSignal.timeout(20000),
-  });
+  const uploadUrl = `${params.baseUrl}/openapi/v2/media/upload/binary`;
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    console.error('[RunningHub Upload] Rejected by RunningHub:', {
-      status: res.status,
-      uploadUrl,
-      keyPresent: Boolean(apiKey),
-      keyLength: apiKey.length,
-      response: errText.slice(0, 300),
+  try {
+    const res = await fetch(uploadUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: form,
+      signal: AbortSignal.timeout(20000),
     });
-    throw new Error(
-      `RunningHub image upload failed (${res.status}): ${errText.slice(0, 180) || res.statusText}`
-    );
+
+    if (res.ok) {
+      const json = (await res.json().catch(() => ({}))) as {
+        code?: number;
+        msg?: string;
+        fileName?: string;
+        download_url?: string;
+        url?: string;
+        data?: {
+          fileName?: string;
+          download_url?: string;
+          url?: string;
+        };
+      };
+
+      const uploaded =
+        json.data?.fileName ||
+        json.data?.download_url ||
+        json.data?.url ||
+        json.fileName ||
+        json.download_url ||
+        json.url;
+
+      if (uploaded) {
+        return uploaded;
+      }
+
+      console.error('[RunningHub Upload v2] Missing fileName/url in response, using fallback:', {
+        uploadUrl,
+        keyLength: apiKey.length,
+        json,
+      });
+    } else {
+      const errText = await res.text().catch(() => '');
+      console.error('[RunningHub Upload v2] Upload failed, using Supabase Storage fallback:', {
+        status: res.status,
+        uploadUrl,
+        keyLength: apiKey.length,
+        response: errText.slice(0, 300),
+      });
+    }
+  } catch (err) {
+    console.error('[RunningHub Upload v2] Network/fetch error, using Supabase Storage fallback:', err);
   }
 
-  const json = (await res.json()) as {
-    code?: number;
-    msg?: string;
-    data?: { fileName?: string };
-  };
-  const fileName = json.data?.fileName;
-  if (!fileName) {
-    console.error('[RunningHub Upload] Missing fileName in response:', {
-      uploadUrl,
-      keyLength: apiKey.length,
-      json,
-    });
-    throw new Error(
-      extractRunningHubErrorMessage(json, 'RunningHub upload did not return fileName')
-    );
-  }
-  return fileName;
+  return uploadToSupabaseTempFallback(buffer, mimeType, ext);
 }
 
 export async function runRunningHubWorkflow(params: {
