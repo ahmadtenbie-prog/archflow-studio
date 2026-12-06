@@ -36,6 +36,12 @@ export async function PATCH(
   }
   if (typeof body.name === 'string' && body.name.trim()) updates.name = body.name.trim();
   if (typeof body.description === 'string') updates.description = body.description.trim();
+  if (typeof body.endpoint_url === 'string') {
+    updates.endpoint_url = body.endpoint_url.trim() || null;
+  }
+  if (body.mode === 'image-to-image' || body.mode === 'text-to-image') {
+    updates.mode = body.mode;
+  }
   if (typeof body.credit_cost === 'number' && body.credit_cost > 0) {
     updates.credit_cost = Math.floor(body.credit_cost);
   }

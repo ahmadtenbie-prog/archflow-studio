@@ -25,7 +25,11 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
-import type { AiEngineCategory, ServerAiEngine } from '@/lib/ai/engines';
+import type {
+  AiEngineCategory,
+  AiEngineMode,
+  ServerAiEngine,
+} from '@/lib/ai/engines';
 import {
   DEFAULT_HOME_SECTIONS,
   type HomeSectionConfig,
@@ -98,7 +102,11 @@ export function InstructorPanel({
   const [engineName, setEngineName] = useState('');
   const [engineDesc, setEngineDesc] = useState('');
   const [engineCategory, setEngineCategory] = useState<AiEngineCategory>('generate');
+  const [engineMode, setEngineMode] = useState<AiEngineMode>('image-to-image');
+  const [engineEndpointUrl, setEngineEndpointUrl] = useState('');
   const [engineAppId, setEngineAppId] = useState('');
+  const [engineSortOrder, setEngineSortOrder] = useState(10);
+  const [engineIsActive, setEngineIsActive] = useState(true);
   const [engineImageNodeId, setEngineImageNodeId] = useState('1');
   const [enginePromptNodeId, setEnginePromptNodeId] = useState('5');
   const [engineStyleNodeId, setEngineStyleNodeId] = useState('');
@@ -388,15 +396,19 @@ export function InstructorPanel({
           name: engineName.trim(),
           description: engineDesc.trim() || undefined,
           category: engineCategory,
-          app_id: engineAppId.trim(),
+          mode: engineMode,
+          endpoint_url: engineEndpointUrl.trim() || undefined,
+          app_id: engineAppId.trim() || undefined,
           image_node_id: engineImageNodeId.trim() || undefined,
           prompt_node_id: enginePromptNodeId.trim() || undefined,
           style_node_id: engineStyleNodeId.trim() || undefined,
           credit_cost: engineCreditCost,
+          sort_order: engineSortOrder,
+          is_active: engineIsActive,
           cost_usd: engineCostUsd,
           preview_image_url: enginePreviewUrl.trim() || undefined,
           default_prompt: engineDefaultPrompt.trim() || undefined,
-          source_url: inspectUrl.trim() || undefined,
+          source_url: inspectUrl.trim() || engineEndpointUrl.trim() || undefined,
           is_pinned: enginePinned,
         }),
       });
@@ -407,6 +419,7 @@ export function InstructorPanel({
       }
       setEngineName('');
       setEngineDesc('');
+      setEngineEndpointUrl('');
       setEngineAppId('');
       setEngineStyleNodeId('');
       setEnginePreviewUrl('');
@@ -1168,6 +1181,59 @@ export function InstructorPanel({
           onSubmit={handleCreateEngine}
           className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
         >
+          <div className="md:col-span-2 space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              رابط API الرسمي (RunningHub v2 Endpoint URL)
+            </label>
+            <input
+              type="url"
+              dir="ltr"
+              value={engineEndpointUrl}
+              onChange={(e) => setEngineEndpointUrl(e.target.value)}
+              placeholder="https://www.runninghub.ai/openapi/v2/rhart-image-n-pro-official/edit"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              نوع المدخلات (Mode)
+            </label>
+            <select
+              value={engineMode}
+              onChange={(e) => setEngineMode(e.target.value as AiEngineMode)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            >
+              <option value="image-to-image">صورة إلى صورة (image-to-image)</option>
+              <option value="text-to-image">نص إلى صورة (text-to-image)</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+                الترتيب
+              </label>
+              <input
+                type="number"
+                value={engineSortOrder}
+                onChange={(e) => setEngineSortOrder(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+              />
+            </div>
+            <div className="flex items-center pb-2">
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--af-text-muted)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={engineIsActive}
+                  onChange={(e) => setEngineIsActive(e.target.checked)}
+                  className="accent-[var(--af-accent)]"
+                />
+                <span>مفعّل</span>
+              </label>
+            </div>
+          </div>
+
           <div className="space-y-1">
             <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
               اسم المحرك للطالب
@@ -1177,7 +1243,7 @@ export function InstructorPanel({
               required
               value={engineName}
               onChange={(e) => setEngineName(e.target.value)}
-              placeholder="إضاءة ليلية معمارية"
+              placeholder="مثال: Nano Banana Ultra"
               className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
             />
           </div>
@@ -1199,15 +1265,15 @@ export function InstructorPanel({
 
           <div className="space-y-1">
             <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
-              App ID (RunningHub v2)
+              App ID (اختياري عند إدخال رابط API)
             </label>
             <input
               type="text"
               dir="ltr"
-              required
+              required={!engineEndpointUrl.trim()}
               value={engineAppId}
               onChange={(e) => setEngineAppId(e.target.value)}
-              placeholder="1961082835123814402"
+              placeholder="اختياري لتطبيقات AI App"
               className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
             />
           </div>
@@ -1412,12 +1478,19 @@ export function InstructorPanel({
                       </div>
                     </td>
                     <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[10px] font-mono text-[var(--af-text-muted)]">
-                        {eng.category}
-                      </span>
+                      <div className="flex flex-col gap-1 items-start">
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[10px] font-mono text-[var(--af-text-muted)]">
+                          {eng.category}
+                        </span>
+                        <span className="text-[10px] font-mono text-[var(--af-text-subtle)]">
+                          {eng.mode === 'text-to-image' ? 'text-to-image' : 'image-to-image'}
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--af-text-muted)]" dir="ltr">
-                      {eng.app_id}
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--af-text-muted)] max-w-[200px] truncate" dir="ltr" title={eng.endpoint_url || eng.app_id || ''}>
+                      {eng.endpoint_url
+                        ? eng.endpoint_url.replace(/^https?:\/\/[^/]+/, '')
+                        : eng.app_id || '—'}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--af-text-muted)]" dir="ltr">
                       {eng.image_node_id || '—'} / {eng.prompt_node_id || '—'} /{' '}

@@ -1,10 +1,12 @@
 export type AiEngineCategory = 'generate' | 'relight' | 'upscale';
+export type AiEngineMode = 'image-to-image' | 'text-to-image';
 
 export interface PublicAiEngine {
   id: string;
   name: string;
   description: string;
   category: AiEngineCategory;
+  mode: AiEngineMode;
   credit_cost: number;
   preview_image_url: string | null;
   default_prompt: string | null;
@@ -15,7 +17,8 @@ export interface PublicAiEngine {
 }
 
 export interface ServerAiEngine extends PublicAiEngine {
-  app_id: string;
+  app_id: string | null;
+  endpoint_url?: string | null;
   image_node_id: string | null;
   prompt_node_id: string | null;
   style_node_id: string | null;
@@ -32,6 +35,7 @@ export function toPublicEngine(engine: ServerAiEngine): PublicAiEngine {
     name: engine.name,
     description: engine.description ?? '',
     category: engine.category,
+    mode: engine.mode === 'text-to-image' ? 'text-to-image' : 'image-to-image',
     credit_cost: engine.credit_cost,
     preview_image_url: engine.preview_image_url ?? null,
     default_prompt: engine.default_prompt ?? null,

@@ -818,3 +818,218 @@ export async function runNanoBananaProV2(params: {
 
   throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
 }
+
+const STANDARD_V2_ALLOWED_HOSTS = new Set([
+  'www.runninghub.ai',
+  'runninghub.ai',
+  'api.runninghub.ai',
+  'www.runninghub.cn',
+  'runninghub.cn',
+]);
+
+export async function runRunningHubStandardV2(params: {
+  endpointUrl: string;
+  mode: 'image-to-image' | 'text-to-image';
+  prompt: string;
+  resolution?: string;
+  aspectRatio?: string;
+  imageUrls?: string[];
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ taskId: string; imageUrl: string }> {
+  const {
+    extractRunningHubErrorMessage,
+    normalizeRunningHubApiKey,
+    sanitizeRunningHubBaseUrl,
+  } = await import('@/lib/server/providers');
+
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
+  if (!apiKey) {
+    console.error('[RunningHub Standard v2] RUNNINGHUB_API_KEY is empty or undefined');
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
+  let parsedEndpoint: URL;
+  try {
+    parsedEndpoint = new URL(params.endpointUrl.trim());
+  } catch {
+    throw new Error('رابط المحرك (Endpoint URL) غير صالح');
+  }
+  if (
+    parsedEndpoint.protocol !== 'https:' ||
+    !STANDARD_V2_ALLOWED_HOSTS.has(parsedEndpoint.hostname)
+  ) {
+    throw new Error('يُسمح فقط بروابط RunningHub v2 الرسمية عبر HTTPS');
+  }
+
+  const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl || parsedEndpoint.origin);
+  const prompt = params.prompt.trim().slice(0, 20000);
+  if (!prompt) {
+    throw new Error('يرجى إدخال برومبت نصي لتشغيل هذا المحرك');
+  }
+
+  const rawImages = (params.imageUrls ?? []).filter(Boolean).slice(0, 10);
+  if (params.mode === 'image-to-image' && rawImages.length === 0) {
+    throw new Error('هذا المحرك يتطلب صورة مرجعية واحدة على الأقل');
+  }
+
+  const resolvedImageUrls = await Promise.all(
+    rawImages.map(async (img) => {
+      if (!img.startsWith('data:image/')) return img;
+      try {
+        const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (!match) return img;
+        const mimeType = match[1];
+        const buffer = Buffer.from(match[2], 'base64');
+        const ext = mimeType.includes('png') ? 'png' : 'jpg';
+        const form = new FormData();
+        form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
+
+        const upRes = await fetch(`${baseUrl}/openapi/v2/media/upload/binary`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: form,
+          signal: AbortSignal.timeout(20000),
+        });
+        if (upRes.ok) {
+          const upJson = (await upRes.json().catch(() => ({}))) as {
+            data?: { download_url?: string; url?: string };
+          };
+          const uploadedUrl = upJson.data?.download_url || upJson.data?.url;
+          if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+            return uploadedUrl;
+          }
+        }
+      } catch {
+        // fallback to Base64 data URI directly
+      }
+      return img;
+    })
+  );
+
+  const normalizedRes = (params.resolution || '1k').trim().toLowerCase();
+  const resolution = NANO_BANANA_PRO_RESOLUTIONS.has(normalizedRes)
+    ? normalizedRes
+    : '1k';
+
+  const aspectRatio =
+    params.aspectRatio && NANO_BANANA_ALLOWED_RATIOS.has(params.aspectRatio)
+      ? params.aspectRatio
+      : undefined;
+
+  const payload: Record<string, unknown> = {
+    prompt,
+    resolution,
+  };
+  if (aspectRatio && aspectRatio !== 'auto') {
+    payload.aspectRatio = aspectRatio;
+  }
+  if (resolvedImageUrls.length > 0) {
+    payload.imageUrls = resolvedImageUrls;
+  }
+
+  const submitRes = await fetch(parsedEndpoint.toString(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(25000),
+  });
+
+  if (!submitRes.ok) {
+    const errText = await submitRes.text().catch(() => '');
+    let parsedErr: unknown = null;
+    try {
+      parsedErr = JSON.parse(errText);
+    } catch {
+      // raw text
+    }
+    const detail = parsedErr
+      ? extractRunningHubErrorMessage(parsedErr, errText.slice(0, 220) || submitRes.statusText)
+      : errText.slice(0, 220) || submitRes.statusText;
+    throw new Error(`Engine submit failed (${submitRes.status}): ${detail}`);
+  }
+
+  const submitJson = (await submitRes.json()) as {
+    taskId?: string;
+    status?: string;
+    errorCode?: string;
+    errorMessage?: string;
+    failedReason?: unknown;
+    results?: Array<{ url?: string; fileUrl?: string }> | null;
+    msg?: string;
+  };
+
+  const taskId = submitJson.taskId || '';
+  const initialStatus = (submitJson.status || '').toUpperCase();
+
+  if (initialStatus === 'FAILED' || submitJson.errorCode) {
+    throw new Error(
+      extractRunningHubErrorMessage(
+        submitJson,
+        submitJson.errorMessage || `Engine failed (${submitJson.errorCode || 'FAILED'})`
+      )
+    );
+  }
+
+  const immediateUrl =
+    submitJson.results?.[0]?.url || submitJson.results?.[0]?.fileUrl;
+  if (initialStatus === 'SUCCESS' && immediateUrl) {
+    return { taskId, imageUrl: immediateUrl };
+  }
+
+  if (!taskId) {
+    throw new Error(
+      extractRunningHubErrorMessage(submitJson, 'Engine did not return taskId')
+    );
+  }
+
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const queryRes = await fetch(`${baseUrl}/openapi/v2/query`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ taskId }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!queryRes.ok) continue;
+
+    const queryJson = (await queryRes.json()) as {
+      status?: string;
+      errorCode?: string;
+      errorMessage?: string;
+      failedReason?: unknown;
+      results?: Array<{ url?: string; fileUrl?: string }> | null;
+      msg?: string;
+    };
+
+    const status = (queryJson.status || '').toUpperCase();
+    if (status === 'FAILED') {
+      throw new Error(
+        extractRunningHubErrorMessage(
+          queryJson,
+          queryJson.errorMessage || 'Engine execution failed'
+        )
+      );
+    }
+
+    if (status === 'SUCCESS') {
+      const url = queryJson.results?.[0]?.url || queryJson.results?.[0]?.fileUrl;
+      if (!url) {
+        throw new Error(
+          extractRunningHubErrorMessage(queryJson, 'Engine completed without output URL')
+        );
+      }
+      return { taskId, imageUrl: url };
+    }
+  }
+
+  throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
+}

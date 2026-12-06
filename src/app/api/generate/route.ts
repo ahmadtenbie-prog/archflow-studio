@@ -8,6 +8,7 @@ import {
   runNanoBananaProV2,
   runNanoBananaV2,
   runRunningHubAiAppV2,
+  runRunningHubStandardV2,
 } from '@/lib/ai/providers';
 import {
   FALLBACK_SERVER_ENGINES,
@@ -211,6 +212,27 @@ export async function POST(request: Request) {
     const isNanoBanana = !activeEngine && model === 'Nano Banana';
     const isNanoBananaPro = !activeEngine && model === 'Nano Banana Pro';
 
+    if (activeEngine?.endpoint_url?.trim()) {
+      const effectivePrompt = prompt || activeEngine.default_prompt?.trim() || '';
+      const engineMode =
+        activeEngine.mode === 'text-to-image' ? 'text-to-image' : 'image-to-image';
+      if (!effectivePrompt) {
+        return NextResponse.json(
+          { ok: false, error: `يرجى كتابة برومبت نصي لتشغيل محرك ${activeEngine.name}` },
+          { status: 400 }
+        );
+      }
+      if (engineMode === 'image-to-image' && validatedImageUrls.length === 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `محرك ${activeEngine.name} يتطلب إرفاق أو توصيل صورة مرجعية واحدة على الأقل`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     if (isNanoBanana || isNanoBananaPro) {
       if (!prompt) {
         return NextResponse.json(
@@ -274,7 +296,21 @@ export async function POST(request: Request) {
 
     let rhResult: { taskId: string; imageUrl: string };
 
-    if (activeEngine) {
+    if (activeEngine && activeEngine.endpoint_url?.trim()) {
+      const effectivePrompt = prompt || activeEngine.default_prompt?.trim() || '';
+      const engineMode =
+        activeEngine.mode === 'text-to-image' ? 'text-to-image' : 'image-to-image';
+      rhResult = await runRunningHubStandardV2({
+        endpointUrl: activeEngine.endpoint_url.trim(),
+        mode: engineMode,
+        prompt: effectivePrompt,
+        resolution: body.resolution,
+        aspectRatio,
+        imageUrls: validatedImageUrls,
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
+    } else if (activeEngine) {
       const nodeInfoList: {
         nodeId: string;
         fieldName: string;
@@ -315,7 +351,7 @@ export async function POST(request: Request) {
       }
 
       rhResult = await runRunningHubAiAppV2({
-        appId: String(activeEngine.app_id).trim(),
+        appId: String(activeEngine.app_id || '').trim(),
         nodeInfoList,
         apiKey: rhKey,
         baseUrl: rhBaseUrl,
