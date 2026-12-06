@@ -5,6 +5,7 @@ import { Position, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
   ArrowUp,
+  ChevronDown,
   Cpu,
   ImageIcon,
   Loader2,
@@ -15,7 +16,6 @@ import {
 } from 'lucide-react';
 import type {
   AspectRatio,
-  GeneratorModel,
   ImageGeneratorFlowNode,
   RenderResolution,
 } from '@/types/workflow';
@@ -28,7 +28,6 @@ import {
   AdvancedPopover,
   GLASS_BADGE,
   GLASS_PILL,
-  GlassSelect,
   MEDIA_PLACEHOLDER_SRC,
   MediaNodeTitle,
   MediaNodeToolbar,
@@ -36,17 +35,13 @@ import {
   RefThumb,
   SliderField,
   downloadImage,
-  statusLabel,
   useDismiss,
 } from './media-card/MediaCardParts';
-
-const ASPECT_RATIOS: { value: AspectRatio; w: number; h: number }[] = [
-  { value: '3:2', w: 3, h: 2 },
-  { value: '16:9', w: 16, h: 9 },
-  { value: '4:3', w: 4, h: 3 },
-  { value: '1:1', w: 1, h: 1 },
-  { value: '9:16', w: 9, h: 16 },
-];
+import {
+  AspectRatioPickerPopover,
+  EnginePickerPopover,
+  ResolutionPickerPopover,
+} from './media-card/GeneratorPopovers';
 
 const RESOLUTION_LONG_SIDE: Record<RenderResolution, number> = {
   '1K': 1264,
@@ -54,21 +49,17 @@ const RESOLUTION_LONG_SIDE: Record<RenderResolution, number> = {
   '4K': 5056,
 };
 
-const MODEL_OPTIONS: { value: GeneratorModel; label: string }[] = [
-  { value: 'Nano Banana 2.1', label: 'Nano Banana 2.1' },
-  { value: 'Flux Dev', label: 'Flux Dev' },
-  { value: 'Flux Pro', label: 'Flux Pro' },
-  { value: 'Flux Schnell', label: 'Flux Schnell' },
-  { value: 'Seedream 3.0', label: 'Seedream 3.0' },
-];
-
 // Display fallback only; the authoritative value comes from GET /api/generate (billingGuard).
 const IMAGE_GENERATE_CREDITS = 7;
 const MAX_REFS = 4;
 const MAX_BATCH = 4;
 
 function ratioDims(ratio: AspectRatio) {
-  return ASPECT_RATIOS.find((r) => r.value === ratio) ?? { value: '16:9', w: 16, h: 9 };
+  const parts = String(ratio).split(':').map(Number);
+  if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+    return { value: ratio, w: parts[0], h: parts[1] };
+  }
+  return { value: '3:2' as AspectRatio, w: 3, h: 2 };
 }
 
 function outputDimensions(ratio: AspectRatio, resolution: RenderResolution) {
@@ -91,9 +82,11 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const closeAdvanced = useCallback(() => setAdvancedOpen(false), []);
-  const popoverRef = useDismiss<HTMLDivElement>(advancedOpen, closeAdvanced);
+  const [openPopover, setOpenPopover] = useState<
+    'engine' | 'ratio' | 'resolution' | 'advanced' | null
+  >(null);
+  const closePopover = useCallback(() => setOpenPopover(null), []);
+  const popoverRef = useDismiss<HTMLDivElement>(openPopover !== null, closePopover);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const aspectRatio: AspectRatio = data.aspectRatio ?? '3:2';
@@ -290,10 +283,16 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
             </div>
           )}
 
-          <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-none">
             <span className={GLASS_BADGE}>{outputDimensions(aspectRatio, resolution)}</span>
-            <span className={GLASS_BADGE} dir="rtl" role="status">
-              {statusLabel(data.status, data.progress, 'جاري التوليد...')}
+            <span className={GLASS_BADGE} role="status">
+              {data.status === 'running'
+                ? `Generating ${Math.round(data.progress)}%`
+                : data.status === 'completed'
+                ? 'Done'
+                : data.status === 'error'
+                ? 'Error'
+                : 'No status'}
             </span>
           </div>
 
@@ -378,7 +377,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
               )}
             </div>
 
-            {/* Row 3: settings capsules + run */}
+            {/* Row 3: settings capsules + circular run */}
             <div className="flex items-center gap-1.5">
               <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
                 <div className={`${GLASS_PILL} px-1`} role="group" aria-label="عدد النسخ">
@@ -402,32 +401,55 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
-                <GlassSelect
-                  ariaLabel="النموذج"
-                  value={data.model}
-                  options={MODEL_OPTIONS}
-                  onChange={(model) => updateNodeData(id, { model, provider: 'runninghub' })}
-                />
-                <GlassSelect
-                  ariaLabel="نسبة الأبعاد"
-                  value={aspectRatio}
-                  options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.value }))}
-                  onChange={(value) => updateNodeData(id, { aspectRatio: value })}
-                />
-                <GlassSelect
-                  ariaLabel="الدقة"
-                  value={resolution}
-                  options={(['1K', '2K', '4K'] as RenderResolution[]).map((r) => ({ value: r, label: r }))}
-                  onChange={(value) => updateNodeData(id, { resolution: value })}
-                />
+
+                {/* Engine Capsule Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenPopover((v) => (v === 'engine' ? null : 'engine'));
+                  }}
+                  className={`${GLASS_PILL} max-w-[140px] cursor-pointer`}
+                >
+                  <span className="truncate">{data.model}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                </button>
+
+                {/* Aspect Ratio Capsule Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenPopover((v) => (v === 'ratio' ? null : 'ratio'));
+                  }}
+                  className={`${GLASS_PILL} cursor-pointer`}
+                >
+                  <span className="font-mono">{aspectRatio}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                </button>
+
+                {/* Resolution Capsule Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenPopover((v) => (v === 'resolution' ? null : 'resolution'));
+                  }}
+                  className={`${GLASS_PILL} cursor-pointer`}
+                >
+                  <span className="font-mono">{resolution}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                </button>
+
+                {/* Advanced Settings Button */}
                 <button
                   type="button"
                   aria-label="الإعدادات المتقدمة"
-                  aria-expanded={advancedOpen}
-                  title="Magnific Spaces"
+                  aria-expanded={openPopover === 'advanced'}
+                  title="Settings"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setAdvancedOpen((v) => !v);
+                    setOpenPopover((v) => (v === 'advanced' ? null : 'advanced'));
                   }}
                   className={`${GLASS_PILL} w-8 justify-center px-0 cursor-pointer`}
                 >
@@ -435,13 +457,18 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className={GLASS_BADGE} dir="rtl">
+              {/* Circular Run Button with Hover Credit Tooltip */}
+              <div className="relative group/run shrink-0">
+                <span
+                  dir="rtl"
+                  className="pointer-events-none opacity-0 group-hover/run:opacity-100 transition-opacity absolute bottom-full right-0 mb-2 whitespace-nowrap px-2.5 py-1 rounded-full bg-black/85 border border-white/15 text-white text-[11px] font-medium shadow-xl"
+                >
                   {totalCost} نقاط
                 </span>
                 <button
                   type="button"
                   aria-label={`توليد (${totalCost} نقاط)`}
+                  title={`${totalCost} نقاط`}
                   disabled={running}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -456,8 +483,44 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
           </div>
         </div>
 
-        {advancedOpen && (
-          <AdvancedPopover popoverRef={popoverRef} onClose={closeAdvanced} title="Magnific Spaces">
+        {/* Popovers anchored cleanly outside overflow-hidden */}
+        {openPopover && (
+          <div ref={popoverRef} className="absolute bottom-14 left-3 right-3 z-50 pointer-events-auto">
+            {openPopover === 'engine' && (
+              <EnginePickerPopover
+                selectedModel={data.model}
+                unitCost={unitCost}
+                onSelect={(model) => {
+                  updateNodeData(id, { model, provider: 'runninghub' });
+                  setOpenPopover(null);
+                }}
+              />
+            )}
+
+            {openPopover === 'ratio' && (
+              <AspectRatioPickerPopover
+                selectedRatio={aspectRatio}
+                onSelect={(val) => {
+                  updateNodeData(id, { aspectRatio: val });
+                  setOpenPopover(null);
+                }}
+              />
+            )}
+
+            {openPopover === 'resolution' && (
+              <ResolutionPickerPopover
+                selectedResolution={resolution}
+                onSelect={(val) => {
+                  updateNodeData(id, { resolution: val });
+                  setOpenPopover(null);
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {openPopover === 'advanced' && (
+          <AdvancedPopover popoverRef={popoverRef} onClose={closePopover} title="إعدادات متقدمة">
             <label className="block">
               <span className="block text-[11px] text-[var(--af-text-muted)] mb-1">Workflow ID</span>
               <input

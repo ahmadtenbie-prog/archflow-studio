@@ -21,6 +21,8 @@ export function mapAspectRatioToFalSize(aspectRatio: AspectRatio): string {
       return 'portrait_4_3';
     case '9:16':
       return 'portrait_16_9';
+    default:
+      return 'landscape_16_9';
   }
 }
 

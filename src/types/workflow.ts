@@ -4,7 +4,18 @@ export type PortType = 'text' | 'image' | 'video';
 
 export type NodeStatus = 'idle' | 'running' | 'completed' | 'error';
 
-export type AspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4' | '3:2';
+export type AspectRatio =
+  | '1:1'
+  | '16:9'
+  | '9:16'
+  | '21:9'
+  | '4:3'
+  | '3:4'
+  | '4:5'
+  | '5:4'
+  | '2:3'
+  | '3:2'
+  | (string & {});
 
 export type RenderResolution = '1K' | '2K' | '4K';
 
@@ -16,6 +27,12 @@ export interface MagnificSpacesParams {
 }
 
 export type GeneratorModel =
+  | 'Auto'
+  | 'Google Nano Banana 2.1'
+  | 'Google Nano Banana Pro'
+  | 'Magnific One'
+  | 'GPT 2.6'
+  | 'Seedream 5.5'
   | 'Nano Banana 2.1'
   | 'Flux Dev'
   | 'Flux Pro'
