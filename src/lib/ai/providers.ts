@@ -149,6 +149,8 @@ export interface RunningHubGenerateParams {
   aspectRatio?: string;
   model?: string;
   refImageUrl?: string;
+  imageNodeId?: string;
+  promptNodeId?: string;
   workflowId?: string;
   apiKey?: string;
   baseUrl?: string;
@@ -175,9 +177,18 @@ export async function generateWithRunningHub(
     throw new Error('MISSING_RUNNINGHUB_CONFIG');
   }
 
+  const promptNodeId =
+    params.promptNodeId?.trim() ||
+    process.env.RUNNINGHUB_PROMPT_NODE_ID?.trim() ||
+    '6';
+  const imageNodeId =
+    params.imageNodeId?.trim() ||
+    process.env.RUNNINGHUB_IMAGE_NODE_ID?.trim() ||
+    '10';
+
   const nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[] = [
     {
-      nodeId: '6',
+      nodeId: promptNodeId,
       fieldName: 'text',
       fieldValue: params.prompt || 'Modern architectural visualization render',
     },
@@ -195,7 +206,7 @@ export async function generateWithRunningHub(
 
   if (params.refImageUrl) {
     nodeInfoList.push({
-      nodeId: '10',
+      nodeId: imageNodeId,
       fieldName: 'image',
       fieldValue: params.refImageUrl,
     });
@@ -240,9 +251,11 @@ export async function runRunningHubAiAppV2(params: {
   apiKey?: string;
   baseUrl?: string;
 }): Promise<{ taskId: string; imageUrl: string }> {
-  const { sanitizeRunningHubBaseUrl, uploadImageToRunningHub } = await import(
-    '@/lib/server/providers'
-  );
+  const {
+    extractRunningHubErrorMessage,
+    sanitizeRunningHubBaseUrl,
+    uploadImageToRunningHub,
+  } = await import('@/lib/server/providers');
 
   const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
   const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
@@ -281,17 +294,26 @@ export async function runRunningHubAiAppV2(params: {
 
   if (!runRes.ok) {
     const errText = await runRes.text().catch(() => '');
-    throw new Error(
-      `Cloud engine run failed (${runRes.status}): ${errText.slice(0, 140) || runRes.statusText}`
-    );
+    let parsedErr: unknown = null;
+    try {
+      parsedErr = JSON.parse(errText);
+    } catch {
+      // raw text
+    }
+    const detail = parsedErr
+      ? extractRunningHubErrorMessage(parsedErr, errText.slice(0, 220) || runRes.statusText)
+      : errText.slice(0, 220) || runRes.statusText;
+    throw new Error(`Cloud engine run failed (${runRes.status}): ${detail}`);
   }
 
   const runJson = (await runRes.json()) as {
     taskId?: string;
     status?: string;
     errorMessage?: string;
+    failedReason?: unknown;
+    nodeId?: string | number;
     results?: Array<{ url?: string; fileUrl?: string }>;
-    data?: { taskId?: string };
+    data?: { taskId?: string; msg?: string; errorMessage?: string; nodeId?: string | number };
     msg?: string;
   };
 
@@ -303,8 +325,16 @@ export async function runRunningHubAiAppV2(params: {
     return { taskId, imageUrl: immediateUrl };
   }
 
+  if (runJson.status?.toUpperCase() === 'FAILED') {
+    throw new Error(
+      extractRunningHubErrorMessage(runJson, 'Cloud engine execution failed')
+    );
+  }
+
   if (!taskId) {
-    throw new Error(runJson.errorMessage || runJson.msg || 'Engine did not return taskId');
+    throw new Error(
+      extractRunningHubErrorMessage(runJson, 'Engine did not return taskId')
+    );
   }
 
   // Poll OpenAPI v2 query endpoint up to ~120s
@@ -325,22 +355,36 @@ export async function runRunningHubAiAppV2(params: {
 
     const queryJson = (await queryRes.json()) as {
       status?: string;
+      msg?: string;
       errorMessage?: string;
+      failedReason?: unknown;
+      nodeId?: string | number;
       results?: Array<{ url?: string; fileUrl?: string }>;
-      data?: { status?: string; results?: Array<{ url?: string; fileUrl?: string }> };
+      data?: {
+        status?: string;
+        msg?: string;
+        errorMessage?: string;
+        failedReason?: unknown;
+        nodeId?: string | number;
+        results?: Array<{ url?: string; fileUrl?: string }>;
+      };
     };
 
     const status = (queryJson.status || queryJson.data?.status || '').toUpperCase();
     const results = queryJson.results || queryJson.data?.results;
 
     if (status === 'FAILED') {
-      throw new Error(queryJson.errorMessage || 'Cloud engine execution failed');
+      throw new Error(
+        extractRunningHubErrorMessage(queryJson, 'Cloud engine execution failed')
+      );
     }
 
     if (status === 'SUCCESS' || (results && results.length > 0)) {
       const url = results?.[0]?.url || results?.[0]?.fileUrl;
       if (!url) {
-        throw new Error('Engine completed without output image URL');
+        throw new Error(
+          extractRunningHubErrorMessage(queryJson, 'Engine completed without output image URL')
+        );
       }
       return { taskId, imageUrl: url };
     }

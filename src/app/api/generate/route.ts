@@ -245,30 +245,41 @@ export async function POST(request: Request) {
         fieldValue: string;
       }[] = [];
 
-      if (activeEngine.image_node_id && refImageUrl) {
+      const imageNodeId = activeEngine.image_node_id
+        ? String(activeEngine.image_node_id).trim()
+        : '';
+      const promptNodeId = activeEngine.prompt_node_id
+        ? String(activeEngine.prompt_node_id).trim()
+        : '';
+      const styleNodeId = activeEngine.style_node_id
+        ? String(activeEngine.style_node_id).trim()
+        : '';
+      const effectivePrompt = prompt || activeEngine.default_prompt?.trim() || '';
+
+      if (imageNodeId && refImageUrl) {
         nodeInfoList.push({
-          nodeId: activeEngine.image_node_id,
+          nodeId: imageNodeId,
           fieldName: 'image',
           fieldValue: refImageUrl,
         });
       }
-      if (activeEngine.prompt_node_id && prompt) {
+      if (promptNodeId && effectivePrompt) {
         nodeInfoList.push({
-          nodeId: activeEngine.prompt_node_id,
+          nodeId: promptNodeId,
           fieldName: 'text',
-          fieldValue: prompt,
+          fieldValue: effectivePrompt,
         });
       }
-      if (activeEngine.style_node_id && (styleImageUrl || refImageUrl)) {
+      if (styleNodeId && (styleImageUrl || refImageUrl)) {
         nodeInfoList.push({
-          nodeId: activeEngine.style_node_id,
+          nodeId: styleNodeId,
           fieldName: 'image',
           fieldValue: styleImageUrl || refImageUrl!,
         });
       }
 
       rhResult = await runRunningHubAiAppV2({
-        appId: activeEngine.app_id,
+        appId: String(activeEngine.app_id).trim(),
         nodeInfoList,
         apiKey: rhKey,
         baseUrl: rhBaseUrl,
@@ -279,6 +290,8 @@ export async function POST(request: Request) {
         aspectRatio,
         model,
         refImageUrl,
+        imageNodeId: process.env.RUNNINGHUB_IMAGE_NODE_ID?.trim(),
+        promptNodeId: process.env.RUNNINGHUB_PROMPT_NODE_ID?.trim(),
         workflowId,
         advanced: {
           resolution: ['1K', '2K', '4K'].includes(body.resolution ?? '')

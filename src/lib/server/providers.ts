@@ -88,6 +88,66 @@ export function sanitizeRunningHubBaseUrl(raw?: string): string {
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
 }
 
+export function extractRunningHubErrorMessage(
+  payload: unknown,
+  fallback: string
+): string {
+  if (!payload || typeof payload !== 'object') return fallback;
+  const root = payload as Record<string, unknown>;
+  const nested =
+    root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+      ? (root.data as Record<string, unknown>)
+      : null;
+
+  const pickStr = (...vals: unknown[]): string | null => {
+    for (const v of vals) {
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return null;
+  };
+
+  const failedReasonRaw = root.failedReason ?? nested?.failedReason;
+  let reasonMsg: string | null = null;
+  let reasonNodeId: string | null = null;
+
+  if (typeof failedReasonRaw === 'string' && failedReasonRaw.trim()) {
+    reasonMsg = failedReasonRaw.trim();
+  } else if (failedReasonRaw && typeof failedReasonRaw === 'object') {
+    const fr = failedReasonRaw as Record<string, unknown>;
+    reasonMsg = pickStr(fr.exception_message, fr.message, fr.errorMessage, fr.msg);
+    const frNode = fr.nodeId ?? fr.node_id;
+    if (frNode !== undefined && frNode !== null && String(frNode).trim()) {
+      reasonNodeId = String(frNode).trim();
+    }
+  }
+
+  const nodeIdVal =
+    reasonNodeId ??
+    (() => {
+      const n = root.nodeId ?? root.node_id ?? nested?.nodeId ?? nested?.node_id;
+      return n !== undefined && n !== null && String(n).trim()
+        ? String(n).trim()
+        : null;
+    })();
+
+  const primaryMsg = pickStr(
+    root.errorMessage,
+    nested?.errorMessage,
+    reasonMsg,
+    root.msg,
+    nested?.msg,
+    root.message,
+    nested?.message
+  );
+
+  const parts: string[] = [];
+  if (primaryMsg) parts.push(primaryMsg);
+  if (reasonMsg && reasonMsg !== primaryMsg) parts.push(reasonMsg);
+
+  const combined = parts.join(' — ') || fallback;
+  return nodeIdVal ? `${combined} (nodeId: ${nodeIdVal})` : combined;
+}
+
 export async function uploadImageToRunningHub(params: {
   dataUrl: string;
   apiKey: string;
@@ -112,7 +172,10 @@ export async function uploadImageToRunningHub(params: {
   });
 
   if (!res.ok) {
-    throw new Error(`RunningHub image upload failed (${res.status})`);
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `RunningHub image upload failed (${res.status}): ${errText.slice(0, 180) || res.statusText}`
+    );
   }
 
   const json = (await res.json()) as {
@@ -122,7 +185,9 @@ export async function uploadImageToRunningHub(params: {
   };
   const fileName = json.data?.fileName;
   if (!fileName) {
-    throw new Error(json.msg || 'RunningHub upload did not return fileName');
+    throw new Error(
+      extractRunningHubErrorMessage(json, 'RunningHub upload did not return fileName')
+    );
   }
   return fileName;
 }
@@ -167,18 +232,24 @@ export async function runRunningHubWorkflow(params: {
   });
 
   if (!createRes.ok) {
-    throw new Error(`RunningHub create failed (${createRes.status})`);
+    const errText = await createRes.text().catch(() => '');
+    throw new Error(
+      `RunningHub create failed (${createRes.status}): ${errText.slice(0, 180) || createRes.statusText}`
+    );
   }
 
   const createJson = (await createRes.json()) as {
     code?: number;
     msg?: string;
+    errorMessage?: string;
     data?: { taskId?: string };
   };
 
   const taskId = createJson.data?.taskId;
   if (!taskId) {
-    throw new Error(createJson.msg || 'RunningHub did not return a taskId');
+    throw new Error(
+      extractRunningHubErrorMessage(createJson, 'RunningHub did not return a taskId')
+    );
   }
 
   // Poll RunningHub task status up to ~120s
@@ -197,11 +268,16 @@ export async function runRunningHubWorkflow(params: {
     const statusJson = (await statusRes.json()) as {
       data?: string;
       msg?: string;
+      errorMessage?: string;
+      failedReason?: unknown;
+      nodeId?: string | number;
     };
 
     const state = statusJson.data;
     if (state === 'FAILED') {
-      throw new Error(statusJson.msg || 'RunningHub workflow execution failed');
+      throw new Error(
+        extractRunningHubErrorMessage(statusJson, 'RunningHub workflow execution failed')
+      );
     }
 
     if (state === 'SUCCESS') {
@@ -222,7 +298,9 @@ export async function runRunningHubWorkflow(params: {
 
       const fileUrl = outJson.data?.[0]?.fileUrl;
       if (!fileUrl) {
-        throw new Error('RunningHub completed without output fileUrl');
+        throw new Error(
+          extractRunningHubErrorMessage(outJson, 'RunningHub completed without output fileUrl')
+        );
       }
 
       return { taskId, imageUrl: fileUrl };
