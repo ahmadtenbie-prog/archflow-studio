@@ -253,14 +253,16 @@ export async function runRunningHubAiAppV2(params: {
 }): Promise<{ taskId: string; imageUrl: string }> {
   const {
     extractRunningHubErrorMessage,
+    normalizeRunningHubApiKey,
     sanitizeRunningHubBaseUrl,
     uploadImageToRunningHub,
   } = await import('@/lib/server/providers');
 
-  const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
   const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
 
   if (!apiKey) {
+    console.error('[RunningHub v2] RUNNINGHUB_API_KEY is empty or undefined');
     throw new Error('MISSING_RUNNINGHUB_CONFIG');
   }
 

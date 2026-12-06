@@ -148,11 +148,22 @@ export function extractRunningHubErrorMessage(
   return nodeIdVal ? `${combined} (nodeId: ${nodeIdVal})` : combined;
 }
 
+export function normalizeRunningHubApiKey(raw?: string): string {
+  const candidate = raw ?? process.env.RUNNINGHUB_API_KEY ?? '';
+  return candidate.trim().replace(/^["']|["']$/g, '').trim();
+}
+
 export async function uploadImageToRunningHub(params: {
   dataUrl: string;
-  apiKey: string;
+  apiKey?: string;
   baseUrl: string;
 }): Promise<string> {
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
+  if (!apiKey) {
+    console.error('[RunningHub Upload] RUNNINGHUB_API_KEY is empty or undefined');
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
   const match = params.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
   if (!match) {
     throw new Error('Invalid base64 image data URL');
@@ -161,18 +172,29 @@ export async function uploadImageToRunningHub(params: {
   const buffer = Buffer.from(match[2], 'base64');
   const ext = mimeType.includes('png') ? 'png' : 'jpg';
   const form = new FormData();
-  form.append('apiKey', params.apiKey);
+  form.append('apiKey', apiKey);
   form.append('fileType', 'image');
   form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
 
-  const res = await fetch(`${params.baseUrl}/task/openapi/upload`, {
+  const uploadUrl = `${params.baseUrl}/task/openapi/upload`;
+  const res = await fetch(uploadUrl, {
     method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
     body: form,
     signal: AbortSignal.timeout(20000),
   });
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    console.error('[RunningHub Upload] Rejected by RunningHub:', {
+      status: res.status,
+      uploadUrl,
+      keyPresent: Boolean(apiKey),
+      keyLength: apiKey.length,
+      response: errText.slice(0, 300),
+    });
     throw new Error(
       `RunningHub image upload failed (${res.status}): ${errText.slice(0, 180) || res.statusText}`
     );
@@ -185,6 +207,11 @@ export async function uploadImageToRunningHub(params: {
   };
   const fileName = json.data?.fileName;
   if (!fileName) {
+    console.error('[RunningHub Upload] Missing fileName in response:', {
+      uploadUrl,
+      keyLength: apiKey.length,
+      json,
+    });
     throw new Error(
       extractRunningHubErrorMessage(json, 'RunningHub upload did not return fileName')
     );
@@ -198,10 +225,11 @@ export async function runRunningHubWorkflow(params: {
   apiKey?: string;
   baseUrl?: string;
 }): Promise<{ taskId: string; imageUrl: string }> {
-  const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
   const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
 
   if (!apiKey) {
+    console.error('[RunningHub Workflow] RUNNINGHUB_API_KEY is empty or undefined');
     throw new Error('RUNNINGHUB_API_KEY is not configured');
   }
 

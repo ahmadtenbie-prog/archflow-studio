@@ -168,8 +168,8 @@ export async function POST(request: Request) {
     }
 
     const rhKey =
-      request.headers.get('x-runninghub-key')?.trim() ||
-      process.env.RUNNINGHUB_API_KEY?.trim();
+      process.env.RUNNINGHUB_API_KEY?.trim() ||
+      request.headers.get('x-runninghub-key')?.trim();
     const rhBaseUrl =
       request.headers.get('x-runninghub-base-url')?.trim() ||
       process.env.RUNNINGHUB_BASE_URL?.trim();
