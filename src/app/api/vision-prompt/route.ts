@@ -19,13 +19,15 @@ const DEFAULT_CREDIT_COST = Math.max(0, Number(process.env.VISION_PROMPT_CREDIT_
 const memoryDailyUsage = new Map<string, number>();
 
 const VISION_ARCHITECT_SYSTEM_PROMPT = `You are a world-class architectural visualization director and prompt engineer.
-Analyze the attached architectural image carefully: study its exact building massing, proportions, facade rhythm, window and door openings, roof geometry, and camera angle/perspective.
-Combine your visual analysis of the image with the student's instruction (which may be in Arabic or English) to write ONE cohesive, photorealistic architectural rendering prompt strictly in English.
+You will receive one or more numbered architectural reference images (labeled Image 1, Image 2, Image 3, etc.) along with a student's instruction (in Arabic or English).
+Analyze each attached image carefully: study building massing, proportions, facade rhythm, openings, roof geometry, camera angle/perspective, materials, and lighting.
+Combine your visual analysis with the student's instruction to write ONE cohesive, photorealistic architectural rendering prompt strictly in English.
 Rules:
 - Output ONLY the final English prompt text. No introductions, no explanations, no bullet points, no markdown, and no quotation marks.
-- Explicitly emphasize preserving the exact architectural massing, structural geometry, openings, and camera perspective from the reference image.
-- Translate the student's requested style, materials, landscaping, weather, and lighting into rich, physically accurate architectural visualization terminology (e.g., PBR materials, natural daylight or warm 2700K architectural lighting, realistic reflections, fine surface textures).
-- Keep the prompt concise, vivid, and ready for direct image-to-image generation (70 to 140 words).`;
+- When multiple images are provided, explicitly reference them by their exact labels (Image 1, Image 2, etc.) according to the student's intent (for example: preserve the exact architectural massing, openings, and camera perspective of Image 1 while applying the facade materials, color palette, and lighting mood of Image 2).
+- When a single image is provided, explicitly emphasize preserving the exact architectural massing, structural geometry, openings, and camera perspective from Image 1.
+- Translate requested materials, landscaping, weather, and lighting into rich, physically accurate architectural visualization terminology (PBR materials, realistic reflections, natural daylight or warm 2700K architectural lighting).
+- Keep the prompt concise, vivid, and ready for direct image-to-image generation (70 to 150 words).`;
 
 function isPrivateOrLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -194,12 +196,29 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => ({}))) as {
       imageUrl?: string;
+      imageUrls?: string[];
       userInstruction?: string;
     };
 
-    let imageUrl: string;
+    const validatedImages: string[] = [];
     try {
-      imageUrl = validateImageUrl(body.imageUrl);
+      if (Array.isArray(body.imageUrls)) {
+        for (const rawImg of body.imageUrls.slice(0, 10)) {
+          const valid = validateImageUrl(rawImg);
+          if (!validatedImages.includes(valid)) {
+            validatedImages.push(valid);
+          }
+        }
+      }
+      if (body.imageUrl?.trim()) {
+        const valid = validateImageUrl(body.imageUrl);
+        if (!validatedImages.includes(valid)) {
+          validatedImages.unshift(valid);
+        }
+      }
+      if (validatedImages.length === 0) {
+        throw new Error('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً');
+      }
     } catch (err) {
       return NextResponse.json(
         {
@@ -259,9 +278,22 @@ export async function POST(request: Request) {
     }
 
     const instruction = body.userInstruction?.trim() ?? '';
+    const imageListSummary = validatedImages
+      .map((_, idx) => `Image ${idx + 1}`)
+      .join(', ');
     const userText = instruction
-      ? `Student request: ${instruction}\n\nAnalyze the attached architectural image and write the final English architectural prompt now.`
-      : 'Analyze the attached architectural image and write a photorealistic architectural rendering prompt in English that preserves its exact massing, openings, and camera angle.';
+      ? `Attached images: ${imageListSummary}.\nStudent request: ${instruction}\n\nAnalyze all attached architectural images and write the final English architectural prompt now.`
+      : `Attached images: ${imageListSummary}.\nAnalyze all attached architectural images and write a photorealistic architectural rendering prompt in English referencing them clearly (${imageListSummary}).`;
+
+    const userContentParts: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image_url'; image_url: { url: string } }
+    > = [{ type: 'text', text: userText }];
+
+    validatedImages.forEach((url, idx) => {
+      userContentParts.push({ type: 'text', text: `Image ${idx + 1}:` });
+      userContentParts.push({ type: 'image_url', image_url: { url } });
+    });
 
     const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -281,13 +313,10 @@ export async function POST(request: Request) {
           { role: 'system', content: VISION_ARCHITECT_SYSTEM_PROMPT },
           {
             role: 'user',
-            content: [
-              { type: 'text', text: userText },
-              { type: 'image_url', image_url: { url: imageUrl } },
-            ],
+            content: userContentParts,
           },
         ],
-        max_tokens: 350,
+        max_tokens: 380,
         temperature: 0.5,
       }),
       signal: AbortSignal.timeout(30000),

@@ -987,14 +987,37 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => {
       const portType: PortType = HANDLE_TYPE_REGISTRY[sourceKey] ?? 'text';
       const stroke = PORT_COLORS[portType];
 
-      // Replace existing connection on the same target handle so inputs stay 1-to-1 clean
-      const existingFiltered = get().edges.filter(
-        (e) =>
-          !(
-            e.target === connection.target &&
-            (e.targetHandle ?? null) === (connection.targetHandle ?? null)
-          )
-      );
+      const isMultiImageTarget = connection.targetHandle === 'image-ref-in';
+      const existingEdges = get().edges;
+
+      if (isMultiImageTarget) {
+        const currentIncoming = existingEdges.filter(
+          (e) => e.target === connection.target && e.targetHandle === 'image-ref-in'
+        );
+        const isDuplicate = currentIncoming.some(
+          (e) =>
+            e.source === connection.source &&
+            (e.sourceHandle ?? null) === (connection.sourceHandle ?? null)
+        );
+        if (isDuplicate) {
+          return;
+        }
+        if (currentIncoming.length >= 10) {
+          get().showToast('الحد الأقصى 10 صور مرجعية موصولة', 'error');
+          return;
+        }
+      }
+
+      // Replace existing connection on 1-to-1 handles, but allow multiple incoming wires on image-ref-in
+      const existingFiltered = isMultiImageTarget
+        ? existingEdges
+        : existingEdges.filter(
+            (e) =>
+              !(
+                e.target === connection.target &&
+                (e.targetHandle ?? null) === (connection.targetHandle ?? null)
+              )
+          );
 
       const newEdge: Edge = {
         ...connection,

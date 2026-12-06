@@ -248,24 +248,43 @@ export function GlassSelect<T extends string>({
 export function RefThumb({
   src,
   alt,
+  badge,
+  onClick,
   onRemove,
   linked,
 }: {
   src: string;
   alt: string;
+  badge?: string;
+  onClick?: () => void;
   onRemove: () => void;
   linked?: boolean;
 }) {
   return (
     <div className="relative group/thumb shrink-0">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt={alt}
-        className={`w-9 h-9 rounded-lg border object-cover ${
-          linked ? 'border-sky-400/70' : 'border-white/25'
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick?.();
+        }}
+        title={badge ? `انقر لإدراج ${badge}` : alt}
+        className={`nodrag relative block w-11 h-11 rounded-lg border overflow-hidden cursor-pointer transition-transform hover:scale-105 ${
+          linked ? 'border-emerald-400/80' : 'border-white/30'
         }`}
-      />
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={alt}
+          className="w-full h-full object-cover"
+        />
+        {badge && (
+          <span className="absolute inset-x-0 bottom-0 bg-black/80 text-[8px] font-bold text-white leading-tight py-0.5 text-center truncate px-0.5">
+            {badge}
+          </span>
+        )}
+      </button>
       <button
         type="button"
         aria-label={`إزالة ${alt}`}
@@ -274,7 +293,7 @@ export function RefThumb({
           e.stopPropagation();
           onRemove();
         }}
-        className="nodrag absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/80 border border-white/30 text-white flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+        className="nodrag absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/85 border border-white/30 text-white flex items-center justify-center opacity-0 group-hover/thumb:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
       >
         <X className="w-2.5 h-2.5" />
       </button>

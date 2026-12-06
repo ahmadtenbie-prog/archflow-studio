@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
@@ -53,7 +53,7 @@ const RESOLUTION_LONG_SIDE: Record<RenderResolution, number> = {
 
 // Display fallback only; the authoritative value comes from GET /api/generate (billingGuard).
 const IMAGE_GENERATE_CREDITS = 7;
-const MAX_REFS = 4;
+const MAX_REFS = 10;
 const MAX_BATCH = 4;
 
 function ratioDims(ratio: AspectRatio) {
@@ -75,12 +75,12 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData);
   const deleteNode = useWorkflowStore((s) => s.deleteNode);
   const deleteEdge = useWorkflowStore((s) => s.deleteEdge);
+  const nodes = useWorkflowStore((s) => s.nodes);
   const edges = useWorkflowStore((s) => s.edges);
   const setLightboxImage = useWorkflowStore((s) => s.setLightboxImage);
   const showToast = useWorkflowStore((s) => s.showToast);
   const apiSettings = useWorkflowStore((s) => s.apiSettings);
   const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
-  const upstreamRefImage = useWorkflowStore((s) => s.getUpstreamImage(id, 'image-ref-in'));
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
   const availableCredits = useAuthStore((s) => s.availableCredits);
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
@@ -114,11 +114,13 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const closePopover = useCallback(() => setOpenPopover(null), []);
   const popoverRef = useDismiss<HTMLDivElement>(openPopover !== null, closePopover);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const promptTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const visionInputRef = useRef<HTMLInputElement>(null);
 
   const aspectRatio: AspectRatio = data.aspectRatio ?? '3:2';
   const resolution: RenderResolution = data.resolution ?? '1K';
   const batchCount = Math.min(MAX_BATCH, Math.max(1, data.batchCount ?? 1));
-  const localRefs = data.referenceImages ?? [];
+  const localRefs = useMemo(() => data.referenceImages ?? [], [data.referenceImages]);
   const promptValue = data.prompt ?? upstreamText ?? '';
   const followsUpstream = data.prompt == null && !!upstreamText;
   const running = data.status === 'running';
@@ -127,19 +129,106 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const remainingImagesCount = Math.floor(Math.max(0, availableCredits) / Math.max(1, totalCost));
   const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
+  const allImageItems = useMemo(() => {
+    const items: Array<{
+      key: string;
+      src: string;
+      linked: boolean;
+      edgeId?: string;
+      localIndex?: number;
+      tag: string;
+    }> = [];
+
+    const incomingEdges = edges.filter(
+      (e) => e.target === id && e.targetHandle === 'image-ref-in'
+    );
+    for (const edge of incomingEdges) {
+      const srcNode = nodes.find((n) => n.id === edge.source);
+      if (!srcNode) continue;
+      let url: string | null = null;
+      if (srcNode.type === 'mediaUploadNode') {
+        url = srcNode.data.imageUrl || null;
+      } else if (
+        srcNode.type === 'imageGeneratorNode' ||
+        srcNode.type === 'imageUpscalerNode'
+      ) {
+        url = srcNode.data.outputUrl || null;
+      }
+      if (url && items.length < MAX_REFS) {
+        items.push({
+          key: `edge-${edge.id}`,
+          src: url,
+          linked: true,
+          edgeId: edge.id,
+          tag: `Image ${items.length + 1}`,
+        });
+      }
+    }
+
+    localRefs.forEach((src, localIndex) => {
+      if (src && items.length < MAX_REFS) {
+        items.push({
+          key: `local-${localIndex}-${src.slice(-16)}`,
+          src,
+          linked: false,
+          localIndex,
+          tag: `Image ${items.length + 1}`,
+        });
+      }
+    });
+
+    return items;
+  }, [edges, nodes, id, localRefs]);
+
+  const allImages = useMemo(() => allImageItems.map((item) => item.src), [allImageItems]);
+
+  const insertImageTag = (tag: string) => {
+    if (visionOpen) {
+      const input = visionInputRef.current;
+      const start = input?.selectionStart ?? visionInstruction.length;
+      const end = input?.selectionEnd ?? visionInstruction.length;
+      const before = visionInstruction.slice(0, start);
+      const after = visionInstruction.slice(end);
+      const spacerBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+      const spacerAfter = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+      const nextVal = `${before}${spacerBefore}${tag}${spacerAfter}${after}`;
+      setVisionInstruction(nextVal);
+      requestAnimationFrame(() => {
+        if (input) {
+          const pos = start + spacerBefore.length + tag.length + spacerAfter.length;
+          input.focus();
+          input.setSelectionRange(pos, pos);
+        }
+      });
+      return;
+    }
+
+    const textarea = promptTextareaRef.current;
+    const start = textarea?.selectionStart ?? promptValue.length;
+    const end = textarea?.selectionEnd ?? promptValue.length;
+    const before = promptValue.slice(0, start);
+    const after = promptValue.slice(end);
+    const spacerBefore = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const spacerAfter = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const nextVal = `${before}${spacerBefore}${tag}${spacerAfter}${after}`;
+    updateNodeData(id, { prompt: nextVal });
+    requestAnimationFrame(() => {
+      if (textarea) {
+        const pos = start + spacerBefore.length + tag.length + spacerAfter.length;
+        textarea.focus();
+        textarea.setSelectionRange(pos, pos);
+      }
+    });
+  };
+
   const openLightbox = () => {
     if (!data.outputUrl) return;
     setLightboxImage({ url: data.outputUrl, title: `${data.engineName || data.model} • ${aspectRatio} Architectural Render` });
   };
 
-  const disconnectRefEdge = () => {
-    const edge = edges.find((e) => e.target === id && e.targetHandle === 'image-ref-in');
-    if (edge) deleteEdge(edge.id);
-  };
-
   const handleAddReference = async (files: FileList | null) => {
     if (!files?.length) return;
-    const room = MAX_REFS - localRefs.length;
+    const room = MAX_REFS - allImages.length;
     if (room <= 0) {
       showToast(`الحد الأقصى ${MAX_REFS} صور مرجعية`, 'error');
       return;
@@ -158,8 +247,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   };
 
   const handleGenerateVisionPrompt = async () => {
-    const targetImage = upstreamRefImage ?? localRefs[0] ?? null;
-    if (!targetImage) {
+    if (allImages.length === 0) {
       showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
       return;
     }
@@ -170,7 +258,8 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageUrl: targetImage,
+          imageUrl: allImages[0],
+          imageUrls: allImages,
           userInstruction: visionInstruction.trim(),
         }),
       });
@@ -198,15 +287,10 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
     }
   };
 
-  const requestOne = async (prompt: string, refImageUrl: string | null, seed: number | undefined) => {
+  const requestOne = async (prompt: string, imageUrls: string[], seed: number | undefined) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiSettings.runninghubKey.trim()) headers['x-runninghub-key'] = apiSettings.runninghubKey.trim();
     if (apiSettings.runninghubBaseUrl.trim()) headers['x-runninghub-base-url'] = apiSettings.runninghubBaseUrl.trim();
-
-    const imageUrls = [
-      ...(upstreamRefImage ? [upstreamRefImage] : []),
-      ...localRefs,
-    ].slice(0, 10);
 
     const res = await fetch('/api/generate', {
       method: 'POST',
@@ -216,7 +300,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         aspectRatio,
         model: data.model,
         engineId: data.engineId || undefined,
-        refImageUrl,
+        refImageUrl: imageUrls[0] ?? null,
         imageUrls,
         resolution,
         structureStrength: data.structureStrength,
@@ -242,8 +326,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const handleGenerate = async () => {
     if (running) return;
     const prompt = promptValue.trim();
-    const refImageUrl = upstreamRefImage ?? localRefs[0] ?? null;
-    if (!prompt && !refImageUrl) {
+    if (!prompt && allImages.length === 0) {
       const msg = 'اكتب برومبت أو أضف صورة مرجعية أولاً';
       updateNodeData(id, { errorMessage: msg });
       showToast(msg, 'error');
@@ -267,7 +350,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
     let creditsUsed = 0;
     try {
       for (let i = 0; i < batchCount; i++) {
-        const result = await requestOne(prompt, refImageUrl, seed === undefined ? undefined : seed + i);
+        const result = await requestOne(prompt, allImages, seed === undefined ? undefined : seed + i);
         outputs.push(result.imageUrl);
         creditsUsed += result.creditsUsed;
         updateNodeData(id, { outputUrl: result.imageUrl, outputUrls: [...outputs] });
@@ -289,7 +372,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   };
 
   return (
-    <div className="relative w-[420px]" dir="ltr">
+    <div className="relative w-[480px] max-w-[560px]" dir="ltr">
       {selected && (
         <MediaNodeToolbar
           running={running}
@@ -334,13 +417,13 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       />
 
       <div
-        className={`relative rounded-2xl border-2 bg-[var(--af-node-bg)] shadow-2xl transition-colors ${
+        className={`relative w-full rounded-2xl border-2 bg-[var(--af-node-bg)] shadow-2xl transition-colors ${
           selected ? 'border-[var(--af-accent)]' : 'border-[var(--af-border)]'
         }`}
       >
         <div
-          className="relative overflow-hidden rounded-[14px]"
-          style={{ aspectRatio: `${ratioW} / ${ratioH}`, minHeight: 300 }}
+          className="relative w-full overflow-hidden rounded-[14px]"
+          style={{ aspectRatio: `${ratioW} / ${ratioH}`, minHeight: 340 }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             openLightbox();
@@ -408,8 +491,8 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
           <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/60 to-transparent pointer-events-none" />
 
           <div className="absolute inset-x-0 bottom-0 p-3.5 flex flex-col gap-2.5">
-            {/* Row 1: references */}
-            <div className="flex items-center gap-2">
+            {/* Row 1: numbered multi-image references (Image 1, Image 2...) */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 aria-label="إضافة صورة مرجعية"
@@ -418,7 +501,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   e.stopPropagation();
                   fileInputRef.current?.click();
                 }}
-                className="nodrag w-9 h-9 shrink-0 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
+                className="nodrag w-11 h-11 shrink-0 rounded-lg bg-white/15 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -435,15 +518,23 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   e.target.value = '';
                 }}
               />
-              {upstreamRefImage && (
-                <RefThumb src={upstreamRefImage} alt="الصورة المرجعية المتصلة" linked onRemove={disconnectRefEdge} />
-              )}
-              {localRefs.map((src, i) => (
+              {allImageItems.map((item) => (
                 <RefThumb
-                  key={`${i}-${src.slice(-16)}`}
-                  src={src}
-                  alt={`صورة مرجعية ${i + 1}`}
-                  onRemove={() => updateNodeData(id, { referenceImages: localRefs.filter((_, j) => j !== i) })}
+                  key={item.key}
+                  src={item.src}
+                  alt={item.tag}
+                  badge={item.tag}
+                  linked={item.linked}
+                  onClick={() => insertImageTag(item.tag)}
+                  onRemove={() => {
+                    if (item.linked && item.edgeId) {
+                      deleteEdge(item.edgeId);
+                    } else if (typeof item.localIndex === 'number') {
+                      updateNodeData(id, {
+                        referenceImages: localRefs.filter((_, j) => j !== item.localIndex),
+                      });
+                    }
+                  }}
                 />
               ))}
             </div>
@@ -456,8 +547,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   dir="rtl"
                   onClick={(e) => {
                     e.stopPropagation();
-                    const hasImage = Boolean(upstreamRefImage ?? localRefs[0]);
-                    if (!hasImage) {
+                    if (allImages.length === 0) {
                       showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
                       return;
                     }
@@ -483,7 +573,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-semibold text-zinc-300">
-                      اكتب بالعربي ماذا تريد من الصورة المرفقة:
+                      اكتب بالعربي ماذا تريد من الصور (انقر على Image 1/2 لإدراجها):
                     </span>
                     <button
                       type="button"
@@ -496,6 +586,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   </div>
                   <div className="flex items-center gap-1.5">
                     <input
+                      ref={visionInputRef}
                       type="text"
                       value={visionInstruction}
                       onChange={(e) => setVisionInstruction(e.target.value)}
@@ -505,7 +596,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                           void handleGenerateVisionPrompt();
                         }
                       }}
-                      placeholder="مثال: حولها لفيلا ليلية بحجر أبيض وإضاءة دافئة..."
+                      placeholder="مثال: حافظ على كتلة Image 1 وطبق خامات Image 2..."
                       className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#F97316]"
                     />
                     <button
@@ -529,6 +620,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 البرومبت
               </label>
               <textarea
+                ref={promptTextareaRef}
                 id={`prompt-${id}`}
                 dir="auto"
                 rows={2}
