@@ -21,6 +21,11 @@ import {
 import { SPACE_TEMPLATES, type SpaceTemplate } from '@/lib/templates';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import type { PublicAiEngine } from '@/lib/ai/engines';
+import {
+  DEFAULT_HOME_SECTIONS,
+  type HomeSectionConfig,
+  type HomeSectionKey,
+} from '@/lib/ai/homeLayout';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
 import { LightboxModal } from './LightboxModal';
@@ -108,6 +113,9 @@ export function HomeDashboard() {
   const [smartMode, setSmartMode] = useState<SmartModeId>('exterior');
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
   const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
+  const [homeSections, setHomeSections] = useState<HomeSectionConfig[]>(
+    DEFAULT_HOME_SECTIONS
+  );
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachedImage, setAttachedImage] = useState<{
@@ -150,11 +158,25 @@ export function HomeDashboard() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/engines', { cache: 'no-store' });
-        if (!res.ok) return;
-        const json = (await res.json()) as { ok?: boolean; engines?: PublicAiEngine[] };
-        if (active && json.ok && Array.isArray(json.engines)) {
-          setDynamicEngines(json.engines);
+        const [engRes, layoutRes] = await Promise.all([
+          fetch('/api/engines', { cache: 'no-store' }),
+          fetch('/api/home-layout', { cache: 'no-store' }),
+        ]);
+        if (!active) return;
+        if (engRes.ok) {
+          const json = (await engRes.json()) as { ok?: boolean; engines?: PublicAiEngine[] };
+          if (active && json.ok && Array.isArray(json.engines)) {
+            setDynamicEngines(json.engines);
+          }
+        }
+        if (layoutRes.ok) {
+          const lJson = (await layoutRes.json()) as {
+            ok?: boolean;
+            sections?: HomeSectionConfig[];
+          };
+          if (active && lJson.ok && Array.isArray(lJson.sections) && lJson.sections.length > 0) {
+            setHomeSections(lJson.sections);
+          }
         }
       } catch {
         // ignore fetch errors
@@ -209,6 +231,10 @@ export function HomeDashboard() {
       );
     });
   }, [dynamicEngines, q]);
+
+  const homeEngines = useMemo(() => {
+    return filteredEngines.filter((eng) => eng.show_on_home !== false);
+  }, [filteredEngines]);
 
   const filteredSharedItems = useMemo(() => {
     return sharedItems.filter((item) => {
@@ -628,553 +654,599 @@ export function HomeDashboard() {
       <main className="flex-1 w-full max-w-[1520px] mx-auto px-6 lg:px-10 py-8 flex flex-col gap-10">
         {isAdmin && tab === 'instructor' ? (
           <InstructorPanel onOpenShare={() => setShareOpen(true)} />
-        ) : (
-          <>
-            {/* 2. CENTRAL SMART LAUNCHER (when on home tab) */}
-            {tab === 'home' && (
-              <section
-                aria-label="المشغّل الذكي"
-                className="w-full py-2 flex flex-col items-center gap-4"
-              >
-                <div className="w-full max-w-4xl mx-auto flex flex-col gap-4">
-                  {/* Top Row: Calm Greeting on Right + 2 Pill Actions on Left */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h1 className="text-[22px] sm:text-[24px] leading-8 font-semibold tracking-tight text-[#111113] dark:text-[#F4F4F5]">
-                      مرحباً {displayName}.. ماذا سنُظهر اليوم؟
-                    </h1>
+        ) : (() => {
+          const renderSection = (key: HomeSectionKey): React.ReactNode => {
+            switch (key) {
+              case 'quick_prompt':
+                return (
+                  <section
+                    key="quick_prompt"
+                    aria-label="المشغّل الذكي"
+                    className="w-full py-2 flex flex-col items-center gap-4"
+                  >
+                    <div className="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                      {/* Top Row: Calm Greeting on Right + 2 Pill Actions on Left */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h1 className="text-[22px] sm:text-[24px] leading-8 font-semibold tracking-tight text-[#111113] dark:text-[#F4F4F5]">
+                          مرحباً {displayName}.. ماذا سنُظهر اليوم؟
+                        </h1>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleEmptySpace}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                      >
-                        <span>+ مساحة عُقدية فارغة</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                      >
-                        <span>+ ارفع سكتش أو لقطة 3D</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Calm Prompt Input Box */}
-                  <div className="w-full rounded-2xl bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] focus-within:border-[#D4D4D8] dark:focus-within:border-[#3A3A42] p-4 flex flex-col gap-3 transition-colors">
-                    {attachedImage && (
-                      <div className="flex items-center gap-3 p-2 rounded-xl bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] w-fit">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={attachedImage.dataUrl}
-                          alt={attachedImage.fileName}
-                          className="w-12 h-12 rounded-lg object-cover border border-[#E4E4E7] dark:border-[#28282D]"
-                        />
-                        <div className="text-[11px] space-y-0.5">
-                          <div className="font-medium text-[#111113] dark:text-[#F4F4F5] max-w-[160px] truncate">
-                            {attachedImage.fileName}
-                          </div>
-                          <div className="text-[#52525B] dark:text-[#A1A1AA]">
-                            {attachedImage.dimensions} • {attachedImage.sizeLabel}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setAttachedImage(null)}
-                          aria-label="إزالة الصورة المرفقة"
-                          className="p-1 rounded-full text-[#52525B] dark:text-[#A1A1AA] hover:text-red-500 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    <textarea
-                      rows={3}
-                      value={promptInput}
-                      onChange={(e) => setPromptInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          handleSmartLaunch();
-                        }
-                      }}
-                      aria-label="اوصف اللقطة المعمارية"
-                      placeholder="اوصف اللقطة المعمارية التي تريدها أو أرفق سكتش لنبني لك مسار العُقد تلقائياً..."
-                      className="w-full bg-transparent border-0 p-0 text-[14px] leading-[22px] text-[#111113] dark:text-[#F4F4F5] placeholder:text-[#71717A] dark:placeholder:text-[#828995] focus:outline-none focus:ring-0 resize-none"
-                    />
-
-                    {/* Bottom Toolbar Inside Prompt Box */}
-                    <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D]">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          aria-label="إرفاق صورة"
-                          title="إرفاق سكتش أو صورة مرجعية"
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#EEEEF0]/80 dark:bg-[#1C1C22]/70 hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                        >
-                          <Paperclip className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            showToast('الإدخال الصوتي غير مفعّل بعد', 'info')
-                          }
-                          aria-label="إدخال صوتي"
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#EEEEF0]/80 dark:bg-[#1C1C22]/70 hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-
-                        {/* Smart Mode Selector */}
-                        <div ref={modeMenuRef} className="relative">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setModeMenuOpen((v) => !v)}
-                            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+                            onClick={handleEmptySpace}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
                           >
-                            <span className="text-[12px] font-medium max-w-[190px] truncate">
-                              مسار ذكي: {activeEngineObj ? activeEngineObj.name : activeModeObj.label} ▾
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[11px] font-medium shrink-0">
-                              {activeEngineObj ? `${activeEngineObj.credit_cost} نقاط` : 'جديد'}
-                            </span>
+                            <span>+ مساحة عُقدية فارغة</span>
                           </button>
-
-                          {modeMenuOpen && (
-                            <div className="absolute right-0 bottom-full mb-1.5 w-72 max-h-80 overflow-y-auto arch-scroll rounded-xl border border-[#E4E4E7] dark:border-[#28282D] bg-[#FFFFFF] dark:bg-[#1B1B1F] shadow-xl p-1.5 z-50 space-y-1">
-                              {dynamicEngines.length > 0 && (
-                                <div className="space-y-0.5 pb-1 border-b border-[#E4E4E7] dark:border-[#28282D]">
-                                  <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
-                                    مسارات المدرب الذكية
-                                  </div>
-                                  {dynamicEngines.map((eng) => {
-                                    const isSelected = selectedEngineId === eng.id;
-                                    return (
-                                      <button
-                                        key={eng.id}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedEngineId(eng.id);
-                                          setModeMenuOpen(false);
-                                        }}
-                                        className={`w-full text-right px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
-                                          isSelected
-                                            ? 'bg-[#F97316]/15 text-[#F97316]'
-                                            : 'text-[#111113] dark:text-[#F4F4F5] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22]'
-                                        }`}
-                                      >
-                                        <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                                          <span className="truncate">{eng.name}</span>
-                                          <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F97316]/15 text-[#F97316]">
-                                            {eng.credit_cost} نقاط
-                                          </span>
-                                        </div>
-                                        {eng.description && (
-                                          <p className="text-[11px] text-[#52525B] dark:text-[#A1A1AA] line-clamp-1 mt-0.5">
-                                            {eng.description}
-                                          </p>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              <div className="space-y-0.5">
-                                <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
-                                  أوضاع سريعة
-                                </div>
-                                {SMART_MODES.map((m) => (
-                                  <button
-                                    key={m.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedEngineId(null);
-                                      setSmartMode(m.id);
-                                      setModeMenuOpen(false);
-                                    }}
-                                    className={`w-full text-right px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                                      !selectedEngineId && smartMode === m.id
-                                        ? 'bg-[#F97316]/15 text-[#F97316]'
-                                        : 'text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] hover:text-[#111113] dark:hover:text-[#F4F4F5]'
-                                    }`}
-                                  >
-                                    {m.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                          >
+                            <span>+ ارفع سكتش أو لقطة 3D</span>
+                          </button>
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleSmartLaunch}
-                        aria-label="إرسال وتشغيل المسار"
-                        title="تشغيل المسار (Ctrl + Enter)"
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#F97316] hover:bg-[#FB923C] text-[#111214] transition-colors cursor-pointer"
-                      >
-                        <ArrowUp className="w-4 h-4 stroke-[2.25]" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Centered Suggestion Pill Below Prompt Box */}
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={handleTryShowcase}
-                      className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                    >
-                      <span>جرّب الآن ← حوّل سكتش إلى رندر 4K بـ 3 عُقد جاهزة</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* 3. RECENT PROJECTS (4-Column Grid, Visible on home tab) */}
-            {tab === 'home' && (
-              <section
-                aria-labelledby="projects-heading"
-                className="flex flex-col gap-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2
-                    id="projects-heading"
-                    className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
-                  >
-                    مشاريعك الأخيرة
-                  </h2>
-
-                  <div className="relative w-full sm:w-64">
-                    <Search className="w-4 h-4 text-[#71717A] dark:text-[#828995] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="ابحث في مشاريعك..."
-                      aria-label="ابحث في مشاريعك"
-                      className="w-full pr-9 pl-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] focus:border-[#D4D4D8] dark:focus:border-[#3A3A42] focus:outline-none text-[13px] text-[#111113] dark:text-[#F4F4F5] placeholder:text-[#71717A] dark:placeholder:text-[#828995] transition-colors"
-                    />
-                  </div>
-                </div>
-
-                {filteredSpaces.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#D4D4D8] dark:border-[#3A3A42] bg-[#FFFFFF]/60 dark:bg-[#1B1B1F]/50 p-10 text-center space-y-3">
-                    <div className="text-[14px] font-semibold">
-                      لا توجد مشاريع مطابقة
-                    </div>
-                    <p className="text-[12px] text-[#52525B] dark:text-[#A1A1AA]">
-                      أنشئ مساحة عُقدية جديدة أو ابدأ من أحد القوالب بالأسفل.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleEmptySpace}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[12px] font-semibold transition-colors cursor-pointer"
-                    >
-                      <span>+ مساحة عُقدية فارغة</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                    {filteredSpaces.map((sp) => {
-                      const isActive = sp.id === activeSpaceId;
-                      const title = isActive ? projectTitle : sp.title;
-                      const spaceNodes = isActive ? nodes : sp.nodes;
-                      const previewUrl = getSpacePreviewImage(spaceNodes);
-
-                      return (
-                        <button
-                          key={sp.id}
-                          type="button"
-                          onClick={() => handleOpenSpace(sp.id)}
-                          className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
-                        >
-                          <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
-                            {previewUrl ? (
-                              /* eslint-disable-next-line @next/next/no-img-element */
-                              <img
-                                src={previewUrl}
-                                alt={title}
-                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                              />
-                            ) : (
-                              <div
-                                className="w-full h-full flex items-center justify-center relative"
-                                style={{
-                                  backgroundImage:
-                                    'radial-gradient(circle, rgba(161,161,170,0.28) 1px, transparent 1px)',
-                                  backgroundSize: '14px 14px',
-                                }}
-                              >
-                                <div className="w-16 h-10 rounded border border-dashed border-[#D4D4D8] dark:border-[#3A3A42] flex items-center justify-center text-[10px] font-mono text-[#71717A] dark:text-[#828995]">
-                                  {spaceNodes.length} عقد
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex flex-col flex-1 justify-between p-3 gap-2 w-full">
-                            <div className="flex items-center justify-between gap-2 w-full">
-                              <h3
-                                dir="auto"
-                                className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5] truncate"
-                              >
-                                {title}
-                              </h3>
-                              {isActive && (
-                                <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] text-[#52525B] dark:text-[#A1A1AA] text-[11px] font-medium">
-                                  نشط
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[12px] text-[#71717A] dark:text-[#828995]">
-                              آخر تعديل: {formatUpdatedAt(sp.updatedAt)}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* 4. START WITH AN ARCHITECTURAL TEMPLATE (4-COLUMN GRID) */}
-            <section
-              aria-labelledby="templates-heading"
-              className="flex flex-col gap-4"
-            >
-              <div className="flex items-center justify-between gap-4">
-                <h2
-                  id="templates-heading"
-                  className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
-                >
-                  ابدأ بقالب معماري
-                </h2>
-                {tab === 'home' && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('templates')}
-                    className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                  >
-                    عرض الكل
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                {(tab === 'templates'
-                  ? filteredTemplates
-                  : SPACE_TEMPLATES.slice(0, 4)
-                ).map((tpl) => {
-                  const meta = TEMPLATE_DISPLAY[tpl.id];
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => handleOpenTemplate(tpl)}
-                      className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
-                    >
-                      <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={meta?.thumbnail ?? tpl.thumbnail}
-                          alt={meta?.title ?? tpl.title}
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                        />
-                      </div>
-
-                      <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
-                        <div className="flex flex-col gap-1">
-                          <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
-                            {meta?.title ?? tpl.title}
-                          </h3>
-                          <p className="text-[13px] leading-5 text-[#52525B] dark:text-[#A1A1AA]">
-                            {meta?.subtitle ?? tpl.subtitle}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D] w-full">
-                          <span className="font-mono text-[12px] font-medium text-[#71717A] dark:text-[#828995] tabular-nums">
-                            {meta?.cost ?? 'تبدأ من 7 نقاط'}
-                          </span>
-                          <span className="text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] group-hover:text-[#F97316] transition-colors">
-                            استخدام ←
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 5. INSTRUCTOR ENGINES & SHARED PROMPTS (Visible on both home & templates tabs) */}
-            {(filteredEngines.length > 0 || filteredSharedItems.length > 0) && (
-              <section
-                aria-labelledby="instructor-flows-heading"
-                className="flex flex-col gap-5"
-              >
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#F97316]" />
-                    <h2
-                      id="instructor-flows-heading"
-                      className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
-                    >
-                      مسارات وقوالب المدرب المعمارية
-                    </h2>
-                  </div>
-                  {tab === 'home' && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('templates')}
-                      className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-                    >
-                      عرض الكل
-                    </button>
-                  )}
-                </div>
-
-                {/* Active AI Engines from Supabase */}
-                {filteredEngines.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                    {filteredEngines.map((eng) => {
-                      const remainingCount = Math.floor(
-                        Math.max(0, availableCredits) / Math.max(1, eng.credit_cost)
-                      );
-                      const fallbackThumb =
-                        eng.category === 'relight'
-                          ? '/renders/materials-facade.jpg'
-                          : '/renders/villa-upscaled.jpg';
-
-                      return (
-                        <button
-                          key={eng.id}
-                          type="button"
-                          onClick={() => launchEngineInCanvas(eng)}
-                          className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#F97316]/60 rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
-                        >
-                          <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
+                      {/* Calm Prompt Input Box */}
+                      <div className="w-full rounded-2xl bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] focus-within:border-[#D4D4D8] dark:focus-within:border-[#3A3A42] p-4 flex flex-col gap-3 transition-colors">
+                        {attachedImage && (
+                          <div className="flex items-center gap-3 p-2 rounded-xl bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] w-fit">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={eng.preview_image_url || fallbackThumb}
-                              alt={eng.name}
-                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                              src={attachedImage.dataUrl}
+                              alt={attachedImage.fileName}
+                              className="w-12 h-12 rounded-lg object-cover border border-[#E4E4E7] dark:border-[#28282D]"
                             />
-                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-medium text-emerald-300 border border-white/15">
-                              يكفي لـ ~{remainingCount} صورة
-                            </span>
-                          </div>
-
-                          <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
-                            <div className="flex flex-col gap-1">
-                              <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
-                                {eng.name}
-                              </h3>
-                              <p className="text-[13px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
-                                {eng.description || 'مسار معماري ذكي جاهز للتشغيل المباشر.'}
-                              </p>
+                            <div className="text-[11px] space-y-0.5">
+                              <div className="font-medium text-[#111113] dark:text-[#F4F4F5] max-w-[160px] truncate">
+                                {attachedImage.fileName}
+                              </div>
+                              <div className="text-[#52525B] dark:text-[#A1A1AA]">
+                                {attachedImage.dimensions} • {attachedImage.sizeLabel}
+                              </div>
                             </div>
-
-                            <div className="flex items-center justify-between pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D] w-full">
-                              <span className="font-mono text-[12px] font-medium text-[#71717A] dark:text-[#828995] tabular-nums">
-                                تبدأ من {eng.credit_cost} نقاط
-                              </span>
-                              <span className="text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] group-hover:text-[#F97316] transition-colors">
-                                تشغيل في الكانفاس ←
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Shared Prompts & Flows from Instructor Panel */}
-                {filteredSharedItems.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
-                    {filteredSharedItems.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-col justify-between bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] rounded-lg p-4 gap-3"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[10px] font-bold">
-                              {item.kind === 'flow' ? 'مسار مشترك' : 'برومبت مشترك'}
-                            </span>
-                            <span className="text-[11px] text-[#71717A] dark:text-[#828995]">
-                              {item.category}
-                            </span>
-                          </div>
-                          <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
-                            {item.title}
-                          </h3>
-                          {item.description && (
-                            <p className="text-[12px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
-                              {item.description}
-                            </p>
-                          )}
-                          {item.promptText && (
-                            <p
-                              dir="auto"
-                              className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA] bg-[#F7F7F8] dark:bg-[#141416] border border-[#E4E4E7] dark:border-[#28282D] rounded-md p-2.5 line-clamp-3 font-mono"
+                            <button
+                              type="button"
+                              onClick={() => setAttachedImage(null)}
+                              aria-label="إزالة الصورة المرفقة"
+                              className="p-1 rounded-full text-[#52525B] dark:text-[#A1A1AA] hover:text-red-500 cursor-pointer"
                             >
-                              {item.promptText}
-                            </p>
-                          )}
-                        </div>
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
 
-                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D]">
-                          {item.promptText ? (
+                        <textarea
+                          rows={3}
+                          value={promptInput}
+                          onChange={(e) => setPromptInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSmartLaunch();
+                            }
+                          }}
+                          aria-label="اوصف اللقطة المعمارية"
+                          placeholder="اوصف اللقطة المعمارية التي تريدها أو أرفق سكتش لنبني لك مسار العُقد تلقائياً..."
+                          className="w-full bg-transparent border-0 p-0 text-[14px] leading-[22px] text-[#111113] dark:text-[#F4F4F5] placeholder:text-[#71717A] dark:placeholder:text-[#828995] focus:outline-none focus:ring-0 resize-none"
+                        />
+
+                        {/* Bottom Toolbar Inside Prompt Box */}
+                        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D]">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              aria-label="إرفاق صورة"
+                              title="إرفاق سكتش أو صورة مرجعية"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#EEEEF0]/80 dark:bg-[#1C1C22]/70 hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                            >
+                              <Paperclip className="w-4 h-4" />
+                            </button>
+
                             <button
                               type="button"
                               onClick={() =>
-                                handleCopySharedPrompt(item.id, item.promptText!)
+                                showToast('الإدخال الصوتي غير مفعّل بعد', 'info')
                               }
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] hover:bg-[#E4E4E7] dark:hover:bg-[#28282D] text-[11px] font-medium text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+                              aria-label="إدخال صوتي"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#EEEEF0]/80 dark:bg-[#1C1C22]/70 hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
                             >
-                              {copiedPromptId === item.id ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                  <span>تم النسخ</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3.5 h-3.5" />
-                                  <span>نسخ البرومبت</span>
-                                </>
-                              )}
+                              <Mic className="w-4 h-4" />
                             </button>
-                          ) : (
-                            <span />
-                          )}
+
+                            {/* Smart Mode Selector */}
+                            <div ref={modeMenuRef} className="relative">
+                              <button
+                                type="button"
+                                onClick={() => setModeMenuOpen((v) => !v)}
+                                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+                              >
+                                <span className="text-[12px] font-medium max-w-[190px] truncate">
+                                  مسار ذكي: {activeEngineObj ? activeEngineObj.name : activeModeObj.label} ▾
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[11px] font-medium shrink-0">
+                                  {activeEngineObj ? `${activeEngineObj.credit_cost} نقاط` : 'جديد'}
+                                </span>
+                              </button>
+
+                              {modeMenuOpen && (
+                                <div className="absolute right-0 bottom-full mb-1.5 w-72 max-h-80 overflow-y-auto arch-scroll rounded-xl border border-[#E4E4E7] dark:border-[#28282D] bg-[#FFFFFF] dark:bg-[#1B1B1F] shadow-xl p-1.5 z-50 space-y-1">
+                                  {dynamicEngines.length > 0 && (
+                                    <div className="space-y-0.5 pb-1 border-b border-[#E4E4E7] dark:border-[#28282D]">
+                                      <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
+                                        مسارات المدرب الذكية
+                                      </div>
+                                      {dynamicEngines.map((eng) => {
+                                        const isSelected = selectedEngineId === eng.id;
+                                        return (
+                                          <button
+                                            key={eng.id}
+                                            type="button"
+                                            onClick={() => {
+                                              setSelectedEngineId(eng.id);
+                                              setModeMenuOpen(false);
+                                            }}
+                                            className={`w-full text-right px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
+                                              isSelected
+                                                ? 'bg-[#F97316]/15 text-[#F97316]'
+                                                : 'text-[#111113] dark:text-[#F4F4F5] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22]'
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                                              <span className="truncate">{eng.name}</span>
+                                              <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F97316]/15 text-[#F97316]">
+                                                {eng.credit_cost} نقاط
+                                              </span>
+                                            </div>
+                                            {eng.description && (
+                                              <p className="text-[11px] text-[#52525B] dark:text-[#A1A1AA] line-clamp-1 mt-0.5">
+                                                {eng.description}
+                                              </p>
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  <div className="space-y-0.5">
+                                    <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
+                                      أوضاع سريعة
+                                    </div>
+                                    {SMART_MODES.map((m) => (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedEngineId(null);
+                                          setSmartMode(m.id);
+                                          setModeMenuOpen(false);
+                                        }}
+                                        className={`w-full text-right px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                          !selectedEngineId && smartMode === m.id
+                                            ? 'bg-[#F97316]/15 text-[#F97316]'
+                                            : 'text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] hover:text-[#111113] dark:hover:text-[#F4F4F5]'
+                                        }`}
+                                      >
+                                        {m.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
 
                           <button
                             type="button"
-                            onClick={() => handleLaunchSharedItem(item)}
-                            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#F97316] hover:text-[#FB923C] transition-colors cursor-pointer"
+                            onClick={handleSmartLaunch}
+                            aria-label="إرسال وتشغيل المسار"
+                            title="تشغيل المسار (Ctrl + Enter)"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#F97316] hover:bg-[#FB923C] text-[#111214] transition-colors cursor-pointer"
                           >
-                            <span>تشغيل في الكانفاس ←</span>
+                            <ArrowUp className="w-4 h-4 stroke-[2.25]" />
                           </button>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </>
-        )}
+
+                      {/* Centered Suggestion Pill Below Prompt Box */}
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={handleTryShowcase}
+                          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                        >
+                          <span>جرّب الآن ← حوّل سكتش إلى رندر 4K بـ 3 عُقد جاهزة</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+
+              case 'recent_projects':
+                return (
+                  <section
+                    key="recent_projects"
+                    aria-labelledby="projects-heading"
+                    className="flex flex-col gap-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2
+                        id="projects-heading"
+                        className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
+                      >
+                        مشاريعك الأخيرة
+                      </h2>
+
+                      <div className="relative w-full sm:w-64">
+                        <Search className="w-4 h-4 text-[#71717A] dark:text-[#828995] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                          placeholder="ابحث في مشاريعك..."
+                          aria-label="ابحث في مشاريعك"
+                          className="w-full pr-9 pl-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] focus:border-[#D4D4D8] dark:focus:border-[#3A3A42] focus:outline-none text-[13px] text-[#111113] dark:text-[#F4F4F5] placeholder:text-[#71717A] dark:placeholder:text-[#828995] transition-colors"
+                        />
+                      </div>
+                    </div>
+
+                    {filteredSpaces.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-[#D4D4D8] dark:border-[#3A3A42] bg-[#FFFFFF]/60 dark:bg-[#1B1B1F]/50 p-10 text-center space-y-3">
+                        <div className="text-[14px] font-semibold">
+                          لا توجد مشاريع مطابقة
+                        </div>
+                        <p className="text-[12px] text-[#52525B] dark:text-[#A1A1AA]">
+                          أنشئ مساحة عُقدية جديدة أو ابدأ من أحد القوالب بالأسفل.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleEmptySpace}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[12px] font-semibold transition-colors cursor-pointer"
+                        >
+                          <span>+ مساحة عُقدية فارغة</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                        {filteredSpaces.map((sp) => {
+                          const isActive = sp.id === activeSpaceId;
+                          const title = isActive ? projectTitle : sp.title;
+                          const spaceNodes = isActive ? nodes : sp.nodes;
+                          const previewUrl = getSpacePreviewImage(spaceNodes);
+
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() => handleOpenSpace(sp.id)}
+                              className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
+                            >
+                              <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
+                                {previewUrl ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={previewUrl}
+                                    alt={title}
+                                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                                  />
+                                ) : (
+                                  <div
+                                    className="w-full h-full flex items-center justify-center relative"
+                                    style={{
+                                      backgroundImage:
+                                        'radial-gradient(circle, rgba(161,161,170,0.28) 1px, transparent 1px)',
+                                      backgroundSize: '14px 14px',
+                                    }}
+                                  >
+                                    <div className="w-16 h-10 rounded border border-dashed border-[#D4D4D8] dark:border-[#3A3A42] flex items-center justify-center text-[10px] font-mono text-[#71717A] dark:text-[#828995]">
+                                      {spaceNodes.length} عقد
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col flex-1 justify-between p-3 gap-2 w-full">
+                                <div className="flex items-center justify-between gap-2 w-full">
+                                  <h3
+                                    dir="auto"
+                                    className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5] truncate"
+                                  >
+                                    {title}
+                                  </h3>
+                                  {isActive && (
+                                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] text-[#52525B] dark:text-[#A1A1AA] text-[11px] font-medium">
+                                      نشط
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[12px] text-[#71717A] dark:text-[#828995]">
+                                  آخر تعديل: {formatUpdatedAt(sp.updatedAt)}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+
+              case 'starter_templates':
+                return (
+                  <section
+                    key="starter_templates"
+                    aria-labelledby="templates-heading"
+                    className="flex flex-col gap-4"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <h2
+                        id="templates-heading"
+                        className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
+                      >
+                        ابدأ بقالب معماري
+                      </h2>
+                      {tab === 'home' && (
+                        <button
+                          type="button"
+                          onClick={() => setTab('templates')}
+                          className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                        >
+                          عرض الكل
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                      {(tab === 'templates'
+                        ? filteredTemplates
+                        : SPACE_TEMPLATES.slice(0, 4)
+                      ).map((tpl) => {
+                        const meta = TEMPLATE_DISPLAY[tpl.id];
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleOpenTemplate(tpl)}
+                            className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
+                          >
+                            <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={meta?.thumbnail ?? tpl.thumbnail}
+                                alt={meta?.title ?? tpl.title}
+                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                              />
+                            </div>
+
+                            <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
+                              <div className="flex flex-col gap-1">
+                                <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
+                                  {meta?.title ?? tpl.title}
+                                </h3>
+                                <p className="text-[13px] leading-5 text-[#52525B] dark:text-[#A1A1AA]">
+                                  {meta?.subtitle ?? tpl.subtitle}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D] w-full">
+                                <span className="font-mono text-[12px] font-medium text-[#71717A] dark:text-[#828995] tabular-nums">
+                                  {meta?.cost ?? 'تبدأ من 7 نقاط'}
+                                </span>
+                                <span className="text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] group-hover:text-[#F97316] transition-colors">
+                                  استخدام ←
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+
+              case 'instructor_engines': {
+                const list = tab === 'home' ? homeEngines : filteredEngines;
+                if (list.length === 0) return null;
+                return (
+                  <section
+                    key="instructor_engines"
+                    aria-labelledby="instructor-engines-heading"
+                    className="flex flex-col gap-4"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#F97316]" />
+                        <h2
+                          id="instructor-engines-heading"
+                          className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
+                        >
+                          مسارات وقوالب المدرب المعمارية
+                        </h2>
+                      </div>
+                      {tab === 'home' && (
+                        <button
+                          type="button"
+                          onClick={() => setTab('templates')}
+                          className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                        >
+                          عرض الكل
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                      {list.map((eng) => {
+                        const remainingCount = Math.floor(
+                          Math.max(0, availableCredits) / Math.max(1, eng.credit_cost)
+                        );
+                        const fallbackThumb =
+                          eng.category === 'relight'
+                            ? '/renders/materials-facade.jpg'
+                            : '/renders/villa-upscaled.jpg';
+
+                        return (
+                          <button
+                            key={eng.id}
+                            type="button"
+                            onClick={() => launchEngineInCanvas(eng)}
+                            className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#F97316]/60 rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
+                          >
+                            <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={eng.preview_image_url || fallbackThumb}
+                                alt={eng.name}
+                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                              />
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-medium text-emerald-300 border border-white/15">
+                                يكفي لـ ~{remainingCount} صورة
+                              </span>
+                            </div>
+
+                            <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
+                              <div className="flex flex-col gap-1">
+                                <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
+                                  {eng.name}
+                                </h3>
+                                <p className="text-[13px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
+                                  {eng.description || 'مسار معماري ذكي جاهز للتشغيل المباشر.'}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center justify-between pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D] w-full">
+                                <span className="font-mono text-[12px] font-medium text-[#71717A] dark:text-[#828995] tabular-nums">
+                                  تبدأ من {eng.credit_cost} نقاط
+                                </span>
+                                <span className="text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] group-hover:text-[#F97316] transition-colors">
+                                  تشغيل في الكانفاس ←
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              }
+
+              case 'shared_prompts':
+                if (filteredSharedItems.length === 0) return null;
+                return (
+                  <section
+                    key="shared_prompts"
+                    aria-labelledby="shared-prompts-heading"
+                    className="flex flex-col gap-4"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <h2
+                        id="shared-prompts-heading"
+                        className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
+                      >
+                        البرومبتات والمشاركات المعمارية
+                      </h2>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+                      {filteredSharedItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex flex-col justify-between bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] rounded-lg p-4 gap-3"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[10px] font-bold">
+                                {item.kind === 'flow' ? 'مسار مشترك' : 'برومبت مشترك'}
+                              </span>
+                              <span className="text-[11px] text-[#71717A] dark:text-[#828995]">
+                                {item.category}
+                              </span>
+                            </div>
+                            <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
+                              {item.title}
+                            </h3>
+                            {item.description && (
+                              <p className="text-[12px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
+                                {item.description}
+                              </p>
+                            )}
+                            {item.promptText && (
+                              <p
+                                dir="auto"
+                                className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA] bg-[#F7F7F8] dark:bg-[#141416] border border-[#E4E4E7] dark:border-[#28282D] rounded-md p-2.5 line-clamp-3 font-mono"
+                              >
+                                {item.promptText}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D]">
+                            {item.promptText ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopySharedPrompt(item.id, item.promptText!)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] hover:bg-[#E4E4E7] dark:hover:bg-[#28282D] text-[11px] font-medium text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+                              >
+                                {copiedPromptId === item.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    <span>تم النسخ</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" />
+                                    <span>نسخ البرومبت</span>
+                                  </>
+                                )}
+                              </button>
+                            ) : (
+                              <span />
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchSharedItem(item)}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#F97316] hover:text-[#FB923C] transition-colors cursor-pointer"
+                            >
+                              <span>تشغيل في الكانفاس ←</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                );
+
+              default:
+                return null;
+            }
+          };
+
+          if (tab === 'templates') {
+            return (
+              <>
+                {renderSection('starter_templates')}
+                {renderSection('instructor_engines')}
+                {renderSection('shared_prompts')}
+              </>
+            );
+          }
+
+          return (
+            <>
+              {[...homeSections]
+                .sort((a, b) => a.sort_order - b.sort_order)
+                .filter((sec) => sec.is_visible)
+                .map((sec) => renderSection(sec.section_key))}
+            </>
+          );
+        })()}
       </main>
 
       {authOpen && (

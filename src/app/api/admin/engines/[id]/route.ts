@@ -30,6 +30,10 @@ export async function PATCH(
   const updates: Record<string, unknown> = {};
   if (typeof body.is_active === 'boolean') updates.is_active = body.is_active;
   if (typeof body.is_pinned === 'boolean') updates.is_pinned = body.is_pinned;
+  if (typeof body.show_on_home === 'boolean') updates.show_on_home = body.show_on_home;
+  if (typeof body.sort_order === 'number' && Number.isFinite(body.sort_order)) {
+    updates.sort_order = Math.floor(body.sort_order);
+  }
   if (typeof body.name === 'string' && body.name.trim()) updates.name = body.name.trim();
   if (typeof body.description === 'string') updates.description = body.description.trim();
   if (typeof body.credit_cost === 'number' && body.credit_cost > 0) {

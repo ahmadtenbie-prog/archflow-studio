@@ -8,6 +8,8 @@ export interface PublicAiEngine {
   credit_cost: number;
   preview_image_url: string | null;
   default_prompt: string | null;
+  sort_order: number;
+  show_on_home: boolean;
   is_active: boolean;
   is_pinned: boolean;
 }
@@ -41,6 +43,8 @@ export const FALLBACK_SERVER_ENGINES: ServerAiEngine[] = [
       'Architectural night lighting transformation, warm interior glow, subtle landscape uplighting, preserve building massing and facade geometry, photorealistic dusk sky',
     source_url: 'https://www.runninghub.ai/ai-detail/1961082835123814402',
     cost_usd: 0.07,
+    sort_order: 100,
+    show_on_home: true,
     is_active: true,
     is_pinned: true,
   },
@@ -55,6 +59,8 @@ export function toPublicEngine(engine: ServerAiEngine): PublicAiEngine {
     credit_cost: engine.credit_cost,
     preview_image_url: engine.preview_image_url ?? null,
     default_prompt: engine.default_prompt ?? null,
+    sort_order: engine.sort_order ?? 100,
+    show_on_home: engine.show_on_home ?? true,
     is_active: engine.is_active ?? true,
     is_pinned: engine.is_pinned,
   };

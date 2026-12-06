@@ -6,15 +6,25 @@ import {
   type ServerAiEngine,
 } from '@/lib/ai/engines';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const homeOnly = searchParams.get('home') === '1';
+
     const admin = createAdminClient();
-    const { data, error } = await admin
+    let query = admin
       .from('ai_engines')
       .select(
-        'id, name, description, category, credit_cost, preview_image_url, default_prompt, is_pinned, is_active'
+        'id, name, description, category, credit_cost, preview_image_url, default_prompt, sort_order, show_on_home, is_pinned, is_active'
       )
-      .eq('is_active', true)
+      .eq('is_active', true);
+
+    if (homeOnly) {
+      query = query.eq('show_on_home', true);
+    }
+
+    const { data, error } = await query
+      .order('sort_order', { ascending: true })
       .order('created_at', { ascending: false });
 
     if (error || !data || data.length === 0) {

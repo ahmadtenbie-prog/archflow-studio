@@ -3,16 +3,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Check,
   Coins,
   Copy,
   Cpu,
   DollarSign,
+  Eye,
+  EyeOff,
+  LayoutList,
   Loader2,
   Pin,
   Plus,
   Power,
   RefreshCw,
+  Save,
   Share2,
   Ticket,
   Trash2,
@@ -20,6 +26,10 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { AiEngineCategory, ServerAiEngine } from '@/lib/ai/engines';
+import {
+  DEFAULT_HOME_SECTIONS,
+  type HomeSectionConfig,
+} from '@/lib/ai/homeLayout';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
 
@@ -100,6 +110,13 @@ export function InstructorPanel({
   const [inspecting, setInspecting] = useState(false);
   const [enginePinned, setEnginePinned] = useState(true);
 
+  const [homeSections, setHomeSections] = useState<HomeSectionConfig[]>(
+    DEFAULT_HOME_SECTIONS
+  );
+  const [savingLayout, setSavingLayout] = useState(false);
+  const [layoutSaved, setLayoutSaved] = useState(false);
+  const [layoutError, setLayoutError] = useState<string | null>(null);
+
   const fetchStudents = useCallback(async () => {
     setLoadingStudents(true);
     setStudentsError(null);
@@ -156,7 +173,9 @@ export function InstructorPanel({
         setEngineError(json.error || 'تعذر جلب المحركات');
         return;
       }
-      setEngines(Array.isArray(json.engines) ? json.engines : []);
+      const list = Array.isArray(json.engines) ? json.engines : [];
+      list.sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100));
+      setEngines(list);
     } catch {
       setEngineError('تعذر الاتصال بالخادم');
     } finally {
@@ -168,10 +187,11 @@ export function InstructorPanel({
     let active = true;
     (async () => {
       try {
-        const [studentsRes, codesRes, enginesRes] = await Promise.all([
+        const [studentsRes, codesRes, enginesRes, layoutRes] = await Promise.all([
           fetch('/api/admin/students', { cache: 'no-store' }),
           fetch('/api/admin/codes', { cache: 'no-store' }),
           fetch('/api/admin/engines', { cache: 'no-store' }),
+          fetch('/api/home-layout', { cache: 'no-store' }),
         ]);
 
         if (!active) return;
@@ -204,7 +224,20 @@ export function InstructorPanel({
             engines?: ServerAiEngine[];
           };
           if (active && eJson.ok && Array.isArray(eJson.engines)) {
-            setEngines(eJson.engines);
+            const list = [...eJson.engines].sort(
+              (a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100)
+            );
+            setEngines(list);
+          }
+        }
+
+        if (layoutRes.ok) {
+          const lJson = (await layoutRes.json()) as {
+            ok?: boolean;
+            sections?: HomeSectionConfig[];
+          };
+          if (active && lJson.ok && Array.isArray(lJson.sections) && lJson.sections.length > 0) {
+            setHomeSections(lJson.sections);
           }
         }
       } catch {
@@ -215,6 +248,83 @@ export function InstructorPanel({
       active = false;
     };
   }, []);
+
+  const handleMoveSection = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= homeSections.length) return;
+    const next = [...homeSections];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setHomeSections(
+      next.map((sec, idx) => ({ ...sec, sort_order: idx + 1 }))
+    );
+    setLayoutSaved(false);
+  };
+
+  const handleToggleSectionVisible = (sectionKey: HomeSectionConfig['section_key']) => {
+    setHomeSections((prev) =>
+      prev.map((sec) =>
+        sec.section_key === sectionKey
+          ? { ...sec, is_visible: !sec.is_visible }
+          : sec
+      )
+    );
+    setLayoutSaved(false);
+  };
+
+  const handleMoveEngineOrder = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= engines.length) return;
+    const next = [...engines];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setEngines(
+      next.map((eng, idx) => ({ ...eng, sort_order: (idx + 1) * 10 }))
+    );
+    setLayoutSaved(false);
+  };
+
+  const handleToggleEngineHome = (id: string) => {
+    setEngines((prev) =>
+      prev.map((eng) =>
+        eng.id === id
+          ? { ...eng, show_on_home: !(eng.show_on_home ?? true) }
+          : eng
+      )
+    );
+    setLayoutSaved(false);
+  };
+
+  const handleSaveHomeLayout = async () => {
+    setSavingLayout(true);
+    setLayoutError(null);
+    setLayoutSaved(false);
+    try {
+      const res = await fetch('/api/admin/home-layout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sections: homeSections,
+          engines: engines.map((e, idx) => ({
+            id: e.id,
+            sort_order: e.sort_order ?? (idx + 1) * 10,
+            show_on_home: e.show_on_home ?? true,
+          })),
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setLayoutError(json.error || 'تعذر حفظ ترتيب الواجهة');
+        return;
+      }
+      setLayoutSaved(true);
+      setTimeout(() => setLayoutSaved(false), 2500);
+    } catch {
+      setLayoutError('تعذر الاتصال بالخادم أثناء حفظ الترتيب');
+    } finally {
+      setSavingLayout(false);
+    }
+  };
 
   const handleInspectEngine = async () => {
     if (!inspectUrl.trim()) {
@@ -809,6 +919,198 @@ export function InstructorPanel({
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Student Home Layout Ordering & Visibility */}
+      <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <LayoutList className="w-4 h-4 text-[var(--af-accent)]" />
+            <h3 className="text-xs font-bold text-[var(--af-text)]">
+              ترتيب الواجهة الرئيسية للطالب
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveHomeLayout}
+            disabled={savingLayout}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] text-xs font-bold shadow-lg shadow-orange-500/20 cursor-pointer disabled:opacity-60"
+          >
+            {savingLayout ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : layoutSaved ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>{layoutSaved ? 'تم حفظ الترتيب' : 'حفظ ترتيب الواجهة'}</span>
+          </button>
+        </div>
+
+        {layoutError && (
+          <div className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400">
+            {layoutError}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Home Sections Order & Visibility */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold text-[var(--af-text-muted)]">
+              ترتيب أقسام الرئيسية وإظهارها
+            </div>
+            <div className="space-y-2">
+              {homeSections.map((sec, idx) => (
+                <div
+                  key={sec.section_key}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)]"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 h-5 rounded-md bg-[var(--af-surface)] border border-[var(--af-border)] text-[10px] font-mono flex items-center justify-center text-[var(--af-text-muted)] shrink-0">
+                      {idx + 1}
+                    </span>
+                    <span
+                      className={`text-xs font-semibold truncate ${
+                        sec.is_visible
+                          ? 'text-[var(--af-text)]'
+                          : 'text-[var(--af-text-subtle)] line-through'
+                      }`}
+                    >
+                      {sec.label_ar}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveSection(idx, -1)}
+                      title="تحريك للأعلى"
+                      className="p-1.5 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)] disabled:opacity-40 cursor-pointer"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === homeSections.length - 1}
+                      onClick={() => handleMoveSection(idx, 1)}
+                      title="تحريك للأسفل"
+                      className="p-1.5 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)] disabled:opacity-40 cursor-pointer"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSectionVisible(sec.section_key)}
+                      title={sec.is_visible ? 'إخفاء القسم' : 'إظهار القسم'}
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        sec.is_visible
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                          : 'bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text-subtle)]'
+                      }`}
+                    >
+                      {sec.is_visible ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>ظاهر</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>مخفي</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Engines Order & Show on Home */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold text-[var(--af-text-muted)]">
+              ترتيب المسارات وظهورها في الرئيسية و«مسار ذكي»
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto arch-scroll">
+              {engines.length === 0 ? (
+                <div className="px-3 py-6 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-center text-xs text-[var(--af-text-muted)]">
+                  لا توجد مسارات لترتيبها بعد.
+                </div>
+              ) : (
+                engines.map((eng, idx) => {
+                  const visibleOnHome = eng.show_on_home ?? true;
+                  return (
+                    <div
+                      key={eng.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="number"
+                          value={eng.sort_order ?? (idx + 1) * 10}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setEngines((prev) =>
+                              prev.map((item) =>
+                                item.id === eng.id
+                                  ? { ...item, sort_order: Number.isFinite(val) ? val : 100 }
+                                  : item
+                              )
+                            );
+                            setLayoutSaved(false);
+                          }}
+                          className="w-12 px-1.5 py-1 rounded-md bg-[var(--af-surface)] border border-[var(--af-border)] text-[11px] font-mono text-center text-[var(--af-text)]"
+                          title="رقم الترتيب"
+                        />
+                        <span className="text-xs font-semibold text-[var(--af-text)] truncate">
+                          {eng.name}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveEngineOrder(idx, -1)}
+                          title="تقديم للأول"
+                          className="p-1.5 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === engines.length - 1}
+                          onClick={() => handleMoveEngineOrder(idx, 1)}
+                          title="تأخير للأسفل"
+                          className="p-1.5 rounded-lg bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-text)] disabled:opacity-40 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleEngineHome(eng.id)}
+                          title={visibleOnHome ? 'إخفاء من الرئيسية' : 'إظهار في الرئيسية'}
+                          className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                            visibleOnHome
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                              : 'bg-[var(--af-surface)] border-[var(--af-border)] text-[var(--af-text-subtle)]'
+                          }`}
+                        >
+                          {visibleOnHome ? (
+                            <Eye className="w-3.5 h-3.5" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
