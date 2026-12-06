@@ -15,7 +15,6 @@ export async function GET() {
         'id, name, description, category, credit_cost, preview_image_url, default_prompt, is_pinned, is_active'
       )
       .eq('is_active', true)
-      .order('is_pinned', { ascending: false })
       .order('created_at', { ascending: false });
 
     if (error || !data || data.length === 0) {

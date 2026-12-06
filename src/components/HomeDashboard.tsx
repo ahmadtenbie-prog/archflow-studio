@@ -3,7 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
+  Check,
   ChevronDown,
+  Copy,
   Layers,
   LogIn,
   LogOut,
@@ -12,11 +14,13 @@ import {
   Paperclip,
   Plug,
   Search,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
 import { SPACE_TEMPLATES, type SpaceTemplate } from '@/lib/templates';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
+import type { PublicAiEngine } from '@/lib/ai/engines';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
 import { LightboxModal } from './LightboxModal';
@@ -25,7 +29,9 @@ import { StudentAuthModal } from './StudentAuthModal';
 import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
 import { RedeemCodeModal } from './RedeemCodeModal';
-import type { AppNode } from '@/types/workflow';
+import type { AppNode, GeneratorModel } from '@/types/workflow';
+
+type SharedBoardItem = ReturnType<typeof useWorkflowStore.getState>['sharedItems'][number];
 
 type DashboardTab = 'home' | 'templates' | 'instructor';
 type SmartModeId = 'exterior' | 'interior' | 'sketch' | 'upscale4k';
@@ -100,6 +106,9 @@ export function HomeDashboard() {
   const [search, setSearch] = useState('');
   const [promptInput, setPromptInput] = useState('');
   const [smartMode, setSmartMode] = useState<SmartModeId>('exterior');
+  const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
+  const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachedImage, setAttachedImage] = useState<{
     dataUrl: string;
@@ -129,11 +138,32 @@ export function HomeDashboard() {
   const activeSpaceId = useWorkflowStore((s) => s.activeSpaceId);
   const projectTitle = useWorkflowStore((s) => s.projectTitle);
   const nodes = useWorkflowStore((s) => s.nodes);
+  const sharedItems = useWorkflowStore((s) => s.sharedItems);
   const setView = useWorkflowStore((s) => s.setView);
   const createNewSpace = useWorkflowStore((s) => s.createNewSpace);
   const switchSpace = useWorkflowStore((s) => s.switchSpace);
   const loadTemplate = useWorkflowStore((s) => s.loadTemplate);
   const showToast = useWorkflowStore((s) => s.showToast);
+
+  useEffect(() => {
+    if (tab === 'instructor') return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/engines', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = (await res.json()) as { ok?: boolean; engines?: PublicAiEngine[] };
+        if (active && json.ok && Array.isArray(json.engines)) {
+          setDynamicEngines(json.engines);
+        }
+      } catch {
+        // ignore fetch errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   useEffect(() => {
     if (!userMenuOpen && !modeMenuOpen) return;
@@ -169,6 +199,28 @@ export function HomeDashboard() {
     });
   }, [q]);
 
+  const filteredEngines = useMemo(() => {
+    return dynamicEngines.filter((eng) => {
+      if (!q) return true;
+      return (
+        eng.name.toLowerCase().includes(q) ||
+        eng.description.toLowerCase().includes(q) ||
+        eng.category.toLowerCase().includes(q)
+      );
+    });
+  }, [dynamicEngines, q]);
+
+  const filteredSharedItems = useMemo(() => {
+    return sharedItems.filter((item) => {
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        (item.promptText?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [sharedItems, q]);
+
   const filteredSpaces = useMemo(() => {
     return spaces.filter((sp) => {
       const name = sp.id === activeSpaceId ? projectTitle : sp.title;
@@ -196,6 +248,112 @@ export function HomeDashboard() {
     setView('canvas');
   };
 
+  const launchEngineInCanvas = (eng: PublicAiEngine, customPrompt?: string) => {
+    const useSketchFlow = Boolean(attachedImage) || eng.category === 'relight';
+    const baseTemplate =
+      SPACE_TEMPLATES.find((t) =>
+        t.id === (useSketchFlow ? 'sketch-to-render-flow' : 'modern-villa-4k')
+      ) ?? SPACE_TEMPLATES[0];
+
+    const effectivePrompt = customPrompt?.trim() || eng.default_prompt?.trim() || '';
+    const injectedNodes: AppNode[] = baseTemplate.nodes.map((node) => {
+      if (node.type === 'textNode' && effectivePrompt) {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            text: effectivePrompt,
+          },
+        };
+      }
+      if (node.type === 'mediaUploadNode' && attachedImage) {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            imageUrl: attachedImage.dataUrl,
+            fileName: attachedImage.fileName,
+            dimensions: attachedImage.dimensions,
+            fileSizeLabel: attachedImage.sizeLabel,
+          },
+        };
+      }
+      if (node.type === 'imageGeneratorNode') {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            model: eng.name as GeneratorModel,
+            engineId: eng.id,
+            engineName: eng.name,
+            engineCost: eng.credit_cost,
+            engineDefaultPrompt: eng.default_prompt ?? undefined,
+            provider: 'runninghub',
+            ...(effectivePrompt ? { prompt: effectivePrompt } : {}),
+          },
+        };
+      }
+      return node;
+    });
+
+    createNewSpace(eng.name);
+    loadTemplate({
+      ...baseTemplate,
+      title: eng.name,
+      nodes: injectedNodes,
+    });
+    setView('canvas');
+  };
+
+  const handleLaunchSharedItem = (item: SharedBoardItem) => {
+    if (item.kind === 'flow' && item.nodes && item.nodes.length > 0) {
+      createNewSpace(item.title);
+      loadTemplate({
+        id: `shared-${item.id}`,
+        title: item.title,
+        subtitle: item.description,
+        category: 'Exterior',
+        thumbnail: '/renders/villa-upscaled.jpg',
+        nodes: item.nodes,
+        edges: item.edges ?? [],
+      });
+      setView('canvas');
+      return;
+    }
+
+    const baseTemplate =
+      SPACE_TEMPLATES.find((t) => t.id === 'modern-villa-4k') ?? SPACE_TEMPLATES[0];
+    const promptVal = item.promptText?.trim() || item.description || '';
+    const injectedNodes: AppNode[] = baseTemplate.nodes.map((node) => {
+      if (node.type === 'textNode' && promptVal) {
+        return { ...node, data: { ...node.data, text: promptVal } };
+      }
+      if (node.type === 'imageGeneratorNode' && promptVal) {
+        return { ...node, data: { ...node.data, prompt: promptVal } };
+      }
+      return node;
+    });
+
+    createNewSpace(item.title);
+    loadTemplate({
+      ...baseTemplate,
+      title: item.title,
+      nodes: injectedNodes,
+    });
+    setView('canvas');
+  };
+
+  const handleCopySharedPrompt = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPromptId(id);
+      showToast('تم نسخ البرومبت إلى الحافظة', 'success');
+      setTimeout(() => setCopiedPromptId(null), 1800);
+    } catch {
+      showToast('تعذر نسخ البرومبت', 'error');
+    }
+  };
+
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -218,6 +376,15 @@ export function HomeDashboard() {
   };
 
   const handleSmartLaunch = () => {
+    const selectedEngine = selectedEngineId
+      ? dynamicEngines.find((e) => e.id === selectedEngineId)
+      : null;
+
+    if (selectedEngine) {
+      launchEngineInCanvas(selectedEngine, promptInput.trim());
+      return;
+    }
+
     const chosenMode = SMART_MODES.find((m) => m.id === smartMode) ?? SMART_MODES[0];
     const targetTemplateId = attachedImage
       ? 'sketch-to-render-flow'
@@ -281,6 +448,9 @@ export function HomeDashboard() {
 
   const activeModeObj =
     SMART_MODES.find((m) => m.id === smartMode) ?? SMART_MODES[0];
+  const activeEngineObj = selectedEngineId
+    ? dynamicEngines.find((e) => e.id === selectedEngineId) ?? null
+    : null;
 
   return (
     <div
@@ -566,33 +736,77 @@ export function HomeDashboard() {
                             onClick={() => setModeMenuOpen((v) => !v)}
                             className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
                           >
-                            <span className="text-[12px] font-medium">
-                              مسار ذكي: {activeModeObj.label} ▾
+                            <span className="text-[12px] font-medium max-w-[190px] truncate">
+                              مسار ذكي: {activeEngineObj ? activeEngineObj.name : activeModeObj.label} ▾
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[11px] font-medium">
-                              جديد
+                            <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[11px] font-medium shrink-0">
+                              {activeEngineObj ? `${activeEngineObj.credit_cost} نقاط` : 'جديد'}
                             </span>
                           </button>
 
                           {modeMenuOpen && (
-                            <div className="absolute right-0 bottom-full mb-1.5 w-48 rounded-xl border border-[#E4E4E7] dark:border-[#28282D] bg-[#FFFFFF] dark:bg-[#1B1B1F] shadow-xl p-1.5 z-50">
-                              {SMART_MODES.map((m) => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSmartMode(m.id);
-                                    setModeMenuOpen(false);
-                                  }}
-                                  className={`w-full text-right px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                                    smartMode === m.id
-                                      ? 'bg-[#F97316]/15 text-[#F97316]'
-                                      : 'text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] hover:text-[#111113] dark:hover:text-[#F4F4F5]'
-                                  }`}
-                                >
-                                  {m.label}
-                                </button>
-                              ))}
+                            <div className="absolute right-0 bottom-full mb-1.5 w-72 max-h-80 overflow-y-auto arch-scroll rounded-xl border border-[#E4E4E7] dark:border-[#28282D] bg-[#FFFFFF] dark:bg-[#1B1B1F] shadow-xl p-1.5 z-50 space-y-1">
+                              {dynamicEngines.length > 0 && (
+                                <div className="space-y-0.5 pb-1 border-b border-[#E4E4E7] dark:border-[#28282D]">
+                                  <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
+                                    مسارات المدرب الذكية
+                                  </div>
+                                  {dynamicEngines.map((eng) => {
+                                    const isSelected = selectedEngineId === eng.id;
+                                    return (
+                                      <button
+                                        key={eng.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedEngineId(eng.id);
+                                          setModeMenuOpen(false);
+                                        }}
+                                        className={`w-full text-right px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-[#F97316]/15 text-[#F97316]'
+                                            : 'text-[#111113] dark:text-[#F4F4F5] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22]'
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                                          <span className="truncate">{eng.name}</span>
+                                          <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F97316]/15 text-[#F97316]">
+                                            {eng.credit_cost} نقاط
+                                          </span>
+                                        </div>
+                                        {eng.description && (
+                                          <p className="text-[11px] text-[#52525B] dark:text-[#A1A1AA] line-clamp-1 mt-0.5">
+                                            {eng.description}
+                                          </p>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <div className="space-y-0.5">
+                                <div className="px-2.5 py-1 text-[10px] font-bold text-[#71717A] dark:text-[#828995]">
+                                  أوضاع سريعة
+                                </div>
+                                {SMART_MODES.map((m) => (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedEngineId(null);
+                                      setSmartMode(m.id);
+                                      setModeMenuOpen(false);
+                                    }}
+                                    className={`w-full text-right px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                                      !selectedEngineId && smartMode === m.id
+                                        ? 'bg-[#F97316]/15 text-[#F97316]'
+                                        : 'text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] hover:text-[#111113] dark:hover:text-[#F4F4F5]'
+                                    }`}
+                                  >
+                                    {m.label}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -801,6 +1015,164 @@ export function HomeDashboard() {
                 })}
               </div>
             </section>
+
+            {/* 5. INSTRUCTOR ENGINES & SHARED PROMPTS (Visible on both home & templates tabs) */}
+            {(filteredEngines.length > 0 || filteredSharedItems.length > 0) && (
+              <section
+                aria-labelledby="instructor-flows-heading"
+                className="flex flex-col gap-5"
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#F97316]" />
+                    <h2
+                      id="instructor-flows-heading"
+                      className="text-[16px] leading-6 font-semibold text-[#111113] dark:text-[#F4F4F5]"
+                    >
+                      مسارات وقوالب المدرب المعمارية
+                    </h2>
+                  </div>
+                  {tab === 'home' && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('templates')}
+                      className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
+                    >
+                      عرض الكل
+                    </button>
+                  )}
+                </div>
+
+                {/* Active AI Engines from Supabase */}
+                {filteredEngines.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+                    {filteredEngines.map((eng) => {
+                      const remainingCount = Math.floor(
+                        Math.max(0, availableCredits) / Math.max(1, eng.credit_cost)
+                      );
+                      const fallbackThumb =
+                        eng.category === 'relight'
+                          ? '/renders/materials-facade.jpg'
+                          : '/renders/villa-upscaled.jpg';
+
+                      return (
+                        <button
+                          key={eng.id}
+                          type="button"
+                          onClick={() => launchEngineInCanvas(eng)}
+                          className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#F97316]/60 rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
+                        >
+                          <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={eng.preview_image_url || fallbackThumb}
+                              alt={eng.name}
+                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                            />
+                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-medium text-emerald-300 border border-white/15">
+                              يكفي لـ ~{remainingCount} صورة
+                            </span>
+                          </div>
+
+                          <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
+                            <div className="flex flex-col gap-1">
+                              <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
+                                {eng.name}
+                              </h3>
+                              <p className="text-[13px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
+                                {eng.description || 'مسار معماري ذكي جاهز للتشغيل المباشر.'}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D] w-full">
+                              <span className="font-mono text-[12px] font-medium text-[#71717A] dark:text-[#828995] tabular-nums">
+                                تبدأ من {eng.credit_cost} نقاط
+                              </span>
+                              <span className="text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] group-hover:text-[#F97316] transition-colors">
+                                تشغيل في الكانفاس ←
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Shared Prompts & Flows from Instructor Panel */}
+                {filteredSharedItems.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+                    {filteredSharedItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-col justify-between bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] rounded-lg p-4 gap-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F97316]/15 text-[#F97316] text-[10px] font-bold">
+                              {item.kind === 'flow' ? 'مسار مشترك' : 'برومبت مشترك'}
+                            </span>
+                            <span className="text-[11px] text-[#71717A] dark:text-[#828995]">
+                              {item.category}
+                            </span>
+                          </div>
+                          <h3 className="text-[14px] leading-5 font-semibold text-[#111113] dark:text-[#F4F4F5]">
+                            {item.title}
+                          </h3>
+                          {item.description && (
+                            <p className="text-[12px] leading-5 text-[#52525B] dark:text-[#A1A1AA] line-clamp-2">
+                              {item.description}
+                            </p>
+                          )}
+                          {item.promptText && (
+                            <p
+                              dir="auto"
+                              className="text-[11px] leading-relaxed text-[#52525B] dark:text-[#A1A1AA] bg-[#F7F7F8] dark:bg-[#141416] border border-[#E4E4E7] dark:border-[#28282D] rounded-md p-2.5 line-clamp-3 font-mono"
+                            >
+                              {item.promptText}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#E4E4E7] dark:border-[#28282D]">
+                          {item.promptText ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopySharedPrompt(item.id, item.promptText!)
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#EEEEF0] dark:bg-[#1C1C22] hover:bg-[#E4E4E7] dark:hover:bg-[#28282D] text-[11px] font-medium text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+                            >
+                              {copiedPromptId === item.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                  <span>تم النسخ</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>نسخ البرومبت</span>
+                                </>
+                              )}
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchSharedItem(item)}
+                            className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#F97316] hover:text-[#FB923C] transition-colors cursor-pointer"
+                          >
+                            <span>تشغيل في الكانفاس ←</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </>
         )}
       </main>
