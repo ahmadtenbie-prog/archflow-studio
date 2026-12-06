@@ -31,9 +31,9 @@ const SCALE_OPTIONS: { value: UpscaleScale; label: string }[] = [
 ];
 
 const PROVIDER_OPTIONS: { value: ExecutionProvider; label: string }[] = [
-  { value: 'mock', label: 'Mock (Local)' },
+  { value: 'mock', label: 'معاينة محلية (Mock)' },
   { value: 'fal', label: 'Fal.ai Clarity' },
-  { value: 'runninghub', label: 'RunningHub Workflow' },
+  { value: 'runninghub', label: 'Cloud Upscale 4K' },
 ];
 
 export function ImageUpscalerNode({ id, data, selected }: NodeProps<ImageUpscalerFlowNode>) {

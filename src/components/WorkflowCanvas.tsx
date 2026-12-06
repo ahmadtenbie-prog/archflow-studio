@@ -245,6 +245,38 @@ function CanvasInner() {
       : { x: 400, y: 260 };
   }, [screenToFlowPosition]);
 
+  const findNonOverlappingPosition = useCallback(
+    (basePos: XYPosition): XYPosition => {
+      const snap = (v: number) => Math.round(v / 20) * 20;
+      const existing = useWorkflowStore
+        .getState()
+        .nodes.filter((n) => n.type !== 'groupNode');
+
+      const nodeW = 400;
+      const nodeH = 380;
+
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const col = attempt % 4;
+        const row = Math.floor(attempt / 4);
+        const cx = snap(basePos.x + col * 440);
+        const cy = snap(basePos.y + row * 400);
+
+        const collides = existing.some((other) => {
+          const ow = other.measured?.width ?? 380;
+          const oh = other.measured?.height ?? 340;
+          const ox = other.position.x;
+          const oy = other.position.y;
+          return cx < ox + ow + 20 && cx + nodeW > ox - 20 && cy < oy + oh + 20 && cy + nodeH > oy - 20;
+        });
+
+        if (!collides) return { x: cx, y: cy };
+      }
+
+      return { x: snap(basePos.x), y: snap(basePos.y) };
+    },
+    []
+  );
+
   const openSpotlightAtCenter = useCallback(() => {
     setNodeMenu(null);
     setEdgeMenu(null);
@@ -341,7 +373,7 @@ function CanvasInner() {
         // ignore URL parse error
       }
 
-      addMediaNode(position, {
+      addMediaNode(findNonOverlappingPosition(position), {
         imageUrl: trimmed,
         fileName,
         dimensions: 'External URL',
@@ -350,7 +382,7 @@ function CanvasInner() {
       showToast('Added image node from URL', 'success');
       return true;
     },
-    [addMediaNode, showToast]
+    [addMediaNode, findNonOverlappingPosition, showToast]
   );
 
   const spawnImageFiles = useCallback(
@@ -362,18 +394,16 @@ function CanvasInner() {
         const file = imageFiles[i];
         try {
           const compressed = await compressImageToObjectUrl(file);
-          addMediaNode(
-            {
-              x: basePosition.x + i * 32,
-              y: basePosition.y + i * 32,
-            },
-            {
-              imageUrl: compressed.objectUrl,
-              fileName: file.name,
-              dimensions: `${compressed.width}×${compressed.height}`,
-              fileSizeLabel: compressed.sizeLabel,
-            }
-          );
+          const pos = findNonOverlappingPosition({
+            x: basePosition.x + i * 440,
+            y: basePosition.y,
+          });
+          addMediaNode(pos, {
+            imageUrl: compressed.objectUrl,
+            fileName: file.name,
+            dimensions: `${compressed.width}×${compressed.height}`,
+            fileSizeLabel: compressed.sizeLabel,
+          });
           showToast(
             `Added ${file.name} (${compressed.width}×${compressed.height})`,
             'success'
@@ -383,7 +413,7 @@ function CanvasInner() {
         }
       }
     },
-    [addMediaNode, showToast]
+    [addMediaNode, findNonOverlappingPosition, showToast]
   );
 
   // Paste images or URLs via Ctrl+V / Cmd+V
@@ -522,7 +552,11 @@ function CanvasInner() {
   );
 
   const handleSelectNode = (type: CustomNodeType) => {
-    addNode(type, spotlightPosition, pendingConnection);
+    addNode(
+      type,
+      findNonOverlappingPosition(spotlightPosition),
+      pendingConnection
+    );
     setSpotlightOpen(false);
     setPendingConnection(null);
   };
@@ -558,8 +592,12 @@ function CanvasInner() {
             edgeTypes={edgeTypes}
             defaultEdgeOptions={{ type: 'workflowEdge' }}
             selectionOnDrag={interactionMode === 'select'}
-            panOnDrag={interactionMode === 'pan' ? true : [1, 2]}
-            panOnScroll
+            panOnDrag={[0, 1]}
+            panOnScroll={false}
+            zoomOnScroll={true}
+            zoomOnPinch={true}
+            snapToGrid={true}
+            snapGrid={[20, 20]}
             panActivationKeyCode={null}
             zoomOnDoubleClick={false}
             selectionMode={SelectionMode.Partial}
@@ -620,8 +658,8 @@ function CanvasInner() {
                 instance.fitView({ padding: 0.2, maxZoom: 1 });
               });
             }}
-            minZoom={0.2}
-            maxZoom={2}
+            minZoom={0.25}
+            maxZoom={2.5}
             proOptions={{ hideAttribution: true }}
             style={{ width: '100%', height: '100%' }}
             className={theme === 'dark' ? 'bg-[#141416]' : 'bg-[#F5F5F7]'}
@@ -752,7 +790,10 @@ function CanvasInner() {
                         key={item.type}
                         type="button"
                         onClick={() => {
-                          addNode(item.type, getViewportCenterFlow());
+                          addNode(
+                            item.type,
+                            findNonOverlappingPosition(getViewportCenterFlow())
+                          );
                           setAddMenuOpen(false);
                         }}
                         className="w-full text-right px-3 py-2 rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"

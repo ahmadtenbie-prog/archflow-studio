@@ -22,6 +22,10 @@ export function MediaUploadNode({
   const [isDragging, setIsDragging] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [naturalAspect, setNaturalAspect] = useState<string | null>(() => {
+    const match = data.dimensions?.match(/^(\d+)\s*[×x]\s*(\d+)$/i);
+    return match ? `${match[1]} / ${match[2]}` : null;
+  });
 
   const processFile = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -33,6 +37,7 @@ export function MediaUploadNode({
     setImgError(false);
     try {
       const result = await compressImageToObjectUrl(file);
+      setNaturalAspect(`${result.width} / ${result.height}`);
       updateNodeData(id, {
         imageUrl: result.objectUrl,
         fileName: file.name,
@@ -50,6 +55,7 @@ export function MediaUploadNode({
   const handleClear = (e: React.MouseEvent) => {
     e.stopPropagation();
     setImgError(false);
+    setNaturalAspect(null);
     updateNodeData(id, {
       imageUrl: null,
       fileName: null,
@@ -57,6 +63,11 @@ export function MediaUploadNode({
       fileSizeLabel: undefined,
     });
   };
+
+  const parsedDimMatch = data.dimensions?.match(/^(\d+)\s*[×x]\s*(\d+)$/i);
+  const resolvedAspect =
+    naturalAspect ||
+    (parsedDimMatch ? `${parsedDimMatch[1]} / ${parsedDimMatch[2]}` : '16 / 10');
 
   return (
     <NodeShell
@@ -92,7 +103,8 @@ export function MediaUploadNode({
               }
             }}
             title="Double-click to open Lightbox"
-            className="relative group rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] cursor-zoom-in"
+            style={!imgError ? { aspectRatio: resolvedAspect } : undefined}
+            className="relative group rounded-lg overflow-hidden border border-[var(--af-border)] bg-[var(--af-surface-2)] max-h-[320px] w-full flex items-center justify-center cursor-zoom-in"
           >
             {imgError ? (
               <div className="w-full h-36 flex flex-col items-center justify-center px-3 text-center text-[11px] text-[var(--af-text-muted)]">
@@ -107,8 +119,18 @@ export function MediaUploadNode({
                 src={data.imageUrl}
                 alt={data.fileName ?? 'Uploaded reference'}
                 referrerPolicy="no-referrer"
+                onLoad={(e) => {
+                  const nw = e.currentTarget.naturalWidth;
+                  const nh = e.currentTarget.naturalHeight;
+                  if (nw > 0 && nh > 0) {
+                    setNaturalAspect(`${nw} / ${nh}`);
+                    if (!data.dimensions || data.dimensions === 'External URL') {
+                      updateNodeData(id, { dimensions: `${nw}×${nh}` });
+                    }
+                  }
+                }}
                 onError={() => setImgError(true)}
-                className="w-full h-36 object-cover"
+                className="w-full h-full object-contain"
               />
             )}
             <button

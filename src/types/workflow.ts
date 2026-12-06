@@ -15,7 +15,13 @@ export interface MagnificSpacesParams {
   seedLocked?: boolean;
 }
 
-export type GeneratorModel = 'Flux Dev' | 'Flux Pro' | 'Nano Banana';
+export type GeneratorModel =
+  | 'Nano Banana 2.1'
+  | 'Flux Dev'
+  | 'Flux Pro'
+  | 'Flux Schnell'
+  | 'Seedream 3.0'
+  | 'Nano Banana';
 
 export type UpscaleScale = '2x' | '4x';
 

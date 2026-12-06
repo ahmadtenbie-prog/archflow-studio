@@ -55,9 +55,11 @@ const RESOLUTION_LONG_SIDE: Record<RenderResolution, number> = {
 };
 
 const MODEL_OPTIONS: { value: GeneratorModel; label: string }[] = [
-  { value: 'Flux Dev', label: 'RunningHub · Flux Dev' },
-  { value: 'Flux Pro', label: 'RunningHub · Flux Pro' },
-  { value: 'Nano Banana', label: 'RunningHub · Nano Banana' },
+  { value: 'Nano Banana 2.1', label: 'Nano Banana 2.1' },
+  { value: 'Flux Dev', label: 'Flux Dev' },
+  { value: 'Flux Pro', label: 'Flux Pro' },
+  { value: 'Flux Schnell', label: 'Flux Schnell' },
+  { value: 'Seedream 3.0', label: 'Seedream 3.0' },
 ];
 
 // Display fallback only; the authoritative value comes from GET /api/generate (billingGuard).
@@ -162,7 +164,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       refunded?: boolean;
     };
     if (!res.ok || !json.ok || !json.imageUrl) {
-      const base = json.error || 'تعذر توليد الصورة عبر RunningHub';
+      const base = json.error || 'تعذر توليد الصورة';
       throw new Error(json.refunded ? `${base} — تم استرداد النقاط المحجوزة دون نقصان` : base);
     }
     return { imageUrl: json.imageUrl, creditsUsed: json.creditsUsed ?? unitCost };
