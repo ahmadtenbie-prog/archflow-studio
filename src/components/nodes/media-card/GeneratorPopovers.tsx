@@ -40,10 +40,21 @@ export const GENERATOR_ENGINES: EngineDefinition[] = [
     section: 'pinned',
     badge: 'Img2Img',
     description:
-      'متوافق مع التحويل من صورة لصورة (nano-banana-2.1/image-to-image) والتوليد النصي بدقة عالية.',
+      'تعديل وتوليد معماري من صورة لصورة بدقة عالية وسرعة ممتازة.',
     resolutions: '1K-4K',
     eta: '~10s',
     icon: 'zap',
+  },
+  {
+    value: 'Nano Banana Pro',
+    label: 'Nano Banana Pro',
+    section: 'pinned',
+    badge: 'Pro',
+    description:
+      'النسخة الاحترافية بدقة 1K-4K ودعم حتى 10 صور مرجعية للخامات والإضاءة المعمارية.',
+    resolutions: '1K-4K',
+    eta: '~14s',
+    icon: 'sparkles',
   },
   {
     value: 'Flux',
@@ -54,7 +65,7 @@ export const GENERATOR_ENGINES: EngineDefinition[] = [
       'توليد معماري سريع وعالي الجودة للواجهات واللقطات الداخلية والخامات الطبيعية.',
     resolutions: '1K-4K',
     eta: '~12s',
-    icon: 'sparkles',
+    icon: 'cpu',
   },
 ];
 

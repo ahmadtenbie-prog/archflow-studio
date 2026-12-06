@@ -160,7 +160,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
     const imageUrls = [
       ...(upstreamRefImage ? [upstreamRefImage] : []),
       ...localRefs,
-    ].slice(0, 5);
+    ].slice(0, 10);
 
     const res = await fetch('/api/generate', {
       method: 'POST',

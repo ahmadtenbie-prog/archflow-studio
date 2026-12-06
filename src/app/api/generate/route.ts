@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   generateWithRunningHub,
+  runNanoBananaProV2,
   runNanoBananaV2,
   runRunningHubAiAppV2,
 } from '@/lib/ai/providers';
@@ -151,7 +152,7 @@ export async function POST(request: Request) {
       refImageUrl = validateRefImage(body.refImageUrl ?? body.referenceImageUrl);
       styleImageUrl = validateRefImage(body.styleImageUrl);
       if (Array.isArray(body.imageUrls)) {
-        for (const rawImg of body.imageUrls.slice(0, 5)) {
+        for (const rawImg of body.imageUrls.slice(0, 10)) {
           const valid = validateRefImage(rawImg);
           if (valid && !validatedImageUrls.includes(valid)) {
             validatedImageUrls.push(valid);
@@ -208,11 +209,12 @@ export async function POST(request: Request) {
     }
 
     const isNanoBanana = !activeEngine && model === 'Nano Banana';
+    const isNanoBananaPro = !activeEngine && model === 'Nano Banana Pro';
 
-    if (isNanoBanana) {
+    if (isNanoBanana || isNanoBananaPro) {
       if (!prompt) {
         return NextResponse.json(
-          { ok: false, error: 'يرجى كتابة برومبت نصي لتشغيل محرك Nano Banana' },
+          { ok: false, error: `يرجى كتابة برومبت نصي لتشغيل محرك ${model}` },
           { status: 400 }
         );
       }
@@ -220,7 +222,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             ok: false,
-            error: 'محرك Nano Banana يتطلب إرفاق أو توصيل صورة مرجعية واحدة على الأقل',
+            error: `محرك ${model} يتطلب إرفاق أو توصيل صورة مرجعية واحدة على الأقل`,
           },
           { status: 400 }
         );
@@ -231,7 +233,7 @@ export async function POST(request: Request) {
       body.workflowId?.trim() ||
       process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
 
-    if (!rhKey || (!activeEngine && !isNanoBanana && !workflowId)) {
+    if (!rhKey || (!activeEngine && !isNanoBanana && !isNanoBananaPro && !workflowId)) {
       return NextResponse.json(
         {
           ok: false,
@@ -321,6 +323,15 @@ export async function POST(request: Request) {
     } else if (isNanoBanana) {
       rhResult = await runNanoBananaV2({
         prompt,
+        aspectRatio,
+        imageUrls: validatedImageUrls,
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
+    } else if (isNanoBananaPro) {
+      rhResult = await runNanoBananaProV2({
+        prompt,
+        resolution: body.resolution,
         aspectRatio,
         imageUrls: validatedImageUrls,
         apiKey: rhKey,
