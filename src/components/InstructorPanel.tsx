@@ -7,6 +7,7 @@ import {
   Coins,
   Copy,
   Cpu,
+  DollarSign,
   Loader2,
   Pin,
   Plus,
@@ -16,6 +17,7 @@ import {
   Ticket,
   Trash2,
   Users,
+  Wand2,
 } from 'lucide-react';
 import type { AiEngineCategory, ServerAiEngine } from '@/lib/ai/engines';
 import { useWorkflowStore } from '@/store/workflowStore';
@@ -91,6 +93,11 @@ export function InstructorPanel({
   const [enginePromptNodeId, setEnginePromptNodeId] = useState('5');
   const [engineStyleNodeId, setEngineStyleNodeId] = useState('');
   const [engineCreditCost, setEngineCreditCost] = useState(7);
+  const [engineCostUsd, setEngineCostUsd] = useState(0.07);
+  const [enginePreviewUrl, setEnginePreviewUrl] = useState('');
+  const [engineDefaultPrompt, setEngineDefaultPrompt] = useState('');
+  const [inspectUrl, setInspectUrl] = useState('');
+  const [inspecting, setInspecting] = useState(false);
   const [enginePinned, setEnginePinned] = useState(true);
 
   const fetchStudents = useCallback(async () => {
@@ -209,6 +216,56 @@ export function InstructorPanel({
     };
   }, []);
 
+  const handleInspectEngine = async () => {
+    if (!inspectUrl.trim()) {
+      setEngineError('يرجى لصق رابط التطبيق من RunningHub أو رقم App ID أولاً');
+      return;
+    }
+    setInspecting(true);
+    setEngineError(null);
+    try {
+      const res = await fetch('/api/admin/engines/inspect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urlOrId: inspectUrl.trim() }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        app_id?: string;
+        name?: string;
+        description?: string;
+        preview_image_url?: string;
+        image_node_id?: string;
+        prompt_node_id?: string;
+        default_prompt?: string;
+        suggested_credit_cost?: number;
+        estimated_cost_usd?: number;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setEngineError(json.error || 'تعذر جلب تفاصيل التطبيق تلقائياً');
+        return;
+      }
+      if (json.app_id) setEngineAppId(json.app_id);
+      if (json.name) setEngineName(json.name);
+      if (typeof json.description === 'string') setEngineDesc(json.description);
+      if (typeof json.preview_image_url === 'string') setEnginePreviewUrl(json.preview_image_url);
+      if (json.image_node_id) setEngineImageNodeId(json.image_node_id);
+      if (json.prompt_node_id) setEnginePromptNodeId(json.prompt_node_id);
+      if (typeof json.default_prompt === 'string') setEngineDefaultPrompt(json.default_prompt);
+      if (typeof json.suggested_credit_cost === 'number') {
+        setEngineCreditCost(json.suggested_credit_cost);
+      }
+      if (typeof json.estimated_cost_usd === 'number') {
+        setEngineCostUsd(json.estimated_cost_usd);
+      }
+    } catch {
+      setEngineError('تعذر الاتصال بالخادم أثناء فحص الرابط');
+    } finally {
+      setInspecting(false);
+    }
+  };
+
   const handleCreateEngine = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingEngine(true);
@@ -226,6 +283,10 @@ export function InstructorPanel({
           prompt_node_id: enginePromptNodeId.trim() || undefined,
           style_node_id: engineStyleNodeId.trim() || undefined,
           credit_cost: engineCreditCost,
+          cost_usd: engineCostUsd,
+          preview_image_url: enginePreviewUrl.trim() || undefined,
+          default_prompt: engineDefaultPrompt.trim() || undefined,
+          source_url: inspectUrl.trim() || undefined,
           is_pinned: enginePinned,
         }),
       });
@@ -238,6 +299,9 @@ export function InstructorPanel({
       setEngineDesc('');
       setEngineAppId('');
       setEngineStyleNodeId('');
+      setEnginePreviewUrl('');
+      setEngineDefaultPrompt('');
+      setInspectUrl('');
       await fetchEngines();
     } catch {
       setEngineError('تعذر الاتصال بالخادم');
@@ -377,10 +441,18 @@ export function InstructorPanel({
     }
   };
 
+  const avgEngineCostUsd = engines.length
+    ? engines.reduce((acc, e) => acc + Number(e.cost_usd ?? 0.07), 0) / engines.length
+    : 0.07;
+  const totalEstimatedUsd = (stats.totalRuns * avgEngineCostUsd).toFixed(2);
+  const avgEngineCredits = engines.length
+    ? Math.round(engines.reduce((acc, e) => acc + e.credit_cost, 0) / engines.length)
+    : 7;
+
   return (
     <div dir="rtl" className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
           <div className="flex items-center justify-between text-xs text-[var(--af-text-muted)]">
             <span>الطلاب المسجلون</span>
@@ -417,6 +489,19 @@ export function InstructorPanel({
           </div>
           <div className="text-[11px] text-[var(--af-text-muted)]">
             Credit متبقي للطلاب
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-4 space-y-1">
+          <div className="flex items-center justify-between text-xs text-[var(--af-text-muted)]">
+            <span>التكلفة الفعلية (للأدمن)</span>
+            <DollarSign className="w-4 h-4 text-rose-400" />
+          </div>
+          <div className="text-2xl font-bold text-[var(--af-text)] tabular-nums" dir="ltr">
+            ${totalEstimatedUsd}
+          </div>
+          <div className="text-[11px] text-[var(--af-text-muted)]">
+            مقابل ~{stats.totalRuns * avgEngineCredits} نقطة مستهلكة
           </div>
         </div>
 
@@ -733,7 +818,7 @@ export function InstructorPanel({
           <div className="flex items-center gap-2">
             <Cpu className="w-4 h-4 text-[var(--af-accent)]" />
             <h3 className="text-xs font-bold text-[var(--af-text)]">
-              استيراد وإدارة محركات الذكاء الاصطناعي (RunningHub OpenAPI v2)
+              إدارة المحركات والمسارات
             </h3>
           </div>
           <button
@@ -745,6 +830,36 @@ export function InstructorPanel({
             <RefreshCw className={`w-3 h-3 ${loadingEngines ? 'animate-spin' : ''}`} />
             <span>تحديث</span>
           </button>
+        </div>
+
+        {/* Quick Auto-Import Bar */}
+        <div className="rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] p-3 space-y-2">
+          <div className="text-[11px] font-bold text-[var(--af-text)]">
+            استيراد سريع من رابط RunningHub
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              dir="ltr"
+              value={inspectUrl}
+              onChange={(e) => setInspectUrl(e.target.value)}
+              placeholder="https://www.runninghub.ai/ai-detail/1961082835123814402 أو App ID"
+              className="flex-1 px-3 py-2 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+            <button
+              type="button"
+              onClick={handleInspectEngine}
+              disabled={inspecting}
+              className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--af-surface)] hover:bg-[var(--af-surface-3)] border border-[var(--af-accent)]/50 text-xs font-bold text-[var(--af-accent)] cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {inspecting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5" />
+              )}
+              <span>جلب التفاصيل تلقائياً</span>
+            </button>
+          </div>
         </div>
 
         <form
@@ -795,18 +910,34 @@ export function InstructorPanel({
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
-              التكلفة (نقاط)
-            </label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={engineCreditCost}
-              onChange={(e) => setEngineCreditCost(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
-            />
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+                السعر (نقاط)
+              </label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={engineCreditCost}
+                onChange={(e) => setEngineCreditCost(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+                التكلفة ($ USD)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.001"
+                dir="ltr"
+                value={engineCostUsd}
+                onChange={(e) => setEngineCostUsd(Number(e.target.value))}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+              />
+            </div>
           </div>
 
           <div className="space-y-1">
@@ -871,11 +1002,35 @@ export function InstructorPanel({
               ) : (
                 <Plus className="w-3.5 h-3.5" />
               )}
-              <span>استيراد المحرك</span>
+              <span>حفظ وإضافة المسار</span>
             </button>
           </div>
 
-          <div className="md:col-span-4 space-y-1">
+          <div className="md:col-span-2 space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              رابط صورة المعاينة (اختياري)
+            </label>
+            <div className="flex items-center gap-2">
+              {enginePreviewUrl.trim() && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={enginePreviewUrl.trim()}
+                  alt="معاينة المحرك"
+                  className="w-9 h-9 rounded-lg object-cover border border-[var(--af-border)] shrink-0"
+                />
+              )}
+              <input
+                type="text"
+                dir="ltr"
+                value={enginePreviewUrl}
+                onChange={(e) => setEnginePreviewUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+              />
+            </div>
+          </div>
+
+          <div className="md:col-span-2 space-y-1">
             <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
               وصف مختصر للطالب (اختياري)
             </label>
@@ -885,6 +1040,20 @@ export function InstructorPanel({
               onChange={(e) => setEngineDesc(e.target.value)}
               placeholder="تحويل اللقطات النهارية إلى إضاءة ليلية دافئة مع الحفاظ على الكتلة المعمارية"
               className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="md:col-span-4 space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              البرومبت الافتراضي المقترح (اختياري)
+            </label>
+            <textarea
+              rows={2}
+              dir="auto"
+              value={engineDefaultPrompt}
+              onChange={(e) => setEngineDefaultPrompt(e.target.value)}
+              placeholder="Architectural night lighting transformation, warm interior glow..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)] resize-none"
             />
           </div>
         </form>
@@ -903,7 +1072,7 @@ export function InstructorPanel({
                 <th className="py-2 px-3">التصنيف</th>
                 <th className="py-2 px-3">App ID</th>
                 <th className="py-2 px-3">العُقد (Img / Prompt / Style)</th>
-                <th className="py-2 px-3">النقاط</th>
+                <th className="py-2 px-3">النقاط / التكلفة</th>
                 <th className="py-2 px-3">إجراءات</th>
               </tr>
             </thead>
@@ -921,12 +1090,24 @@ export function InstructorPanel({
                 engines.map((eng) => (
                   <tr key={eng.id} className="hover:bg-[var(--af-surface-2)]/50">
                     <td className="py-2.5 px-3">
-                      <div className="font-bold text-[var(--af-text)]">{eng.name}</div>
-                      {eng.description && (
-                        <div className="text-[10px] text-[var(--af-text-muted)] truncate max-w-[220px]">
-                          {eng.description}
+                      <div className="flex items-center gap-2">
+                        {eng.preview_image_url && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={eng.preview_image_url}
+                            alt={eng.name}
+                            className="w-8 h-8 rounded-lg object-cover border border-[var(--af-border)] shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-bold text-[var(--af-text)]">{eng.name}</div>
+                          {eng.description && (
+                            <div className="text-[10px] text-[var(--af-text-muted)] truncate max-w-[220px]">
+                              {eng.description}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3">
                       <span className="px-2 py-0.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[10px] font-mono text-[var(--af-text-muted)]">
@@ -940,8 +1121,13 @@ export function InstructorPanel({
                       {eng.image_node_id || '—'} / {eng.prompt_node_id || '—'} /{' '}
                       {eng.style_node_id || '—'}
                     </td>
-                    <td className="py-2.5 px-3 font-bold text-[var(--af-accent)]">
-                      {eng.credit_cost}
+                    <td className="py-2.5 px-3">
+                      <span className="font-bold text-[var(--af-accent)]">
+                        {eng.credit_cost}
+                      </span>
+                      <span className="text-[10px] text-[var(--af-text-subtle)] font-mono mr-1.5" dir="ltr">
+                        (${Number(eng.cost_usd ?? 0.07).toFixed(3)})
+                      </span>
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-1.5">

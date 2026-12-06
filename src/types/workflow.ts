@@ -83,6 +83,7 @@ export interface ImageGeneratorNodeData
   engineId?: string;
   engineName?: string;
   engineCost?: number;
+  engineDefaultPrompt?: string;
   workflowId?: string;
   /** null/undefined = follow the connected upstream prompt */
   prompt?: string | null;

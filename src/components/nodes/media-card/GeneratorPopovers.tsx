@@ -29,6 +29,7 @@ export interface EngineDefinition {
   eta: string;
   previewImage: string;
   creditCost?: number;
+  defaultPrompt?: string;
   icon: 'auto' | 'sparkles' | 'cpu' | 'wand' | 'zap' | 'layers';
 }
 
@@ -151,13 +152,22 @@ export function EnginePickerPopover({
   selectedEngineId,
   dynamicEngines = [],
   unitCost,
+  userCredits = 0,
+  batchCount = 1,
   onSelect,
 }: {
   selectedModel: GeneratorModel;
   selectedEngineId?: string;
   dynamicEngines?: PublicAiEngine[];
   unitCost: number;
-  onSelect: (model: GeneratorModel, engineId?: string, creditCost?: number) => void;
+  userCredits?: number;
+  batchCount?: number;
+  onSelect: (
+    model: GeneratorModel,
+    engineId?: string,
+    creditCost?: number,
+    defaultPrompt?: string
+  ) => void;
 }) {
   const [query, setQuery] = useState('');
   const [hoveredKey, setHoveredKey] = useState<string>(
@@ -181,10 +191,12 @@ export function EnginePickerPopover({
       resolutions: '2K-4K',
       eta: '~15s',
       previewImage:
-        d.category === 'relight'
+        d.preview_image_url ||
+        (d.category === 'relight'
           ? '/renders/materials-facade.jpg'
-          : '/renders/villa-upscaled.jpg',
+          : '/renders/villa-upscaled.jpg'),
       creditCost: d.credit_cost,
+      defaultPrompt: d.default_prompt ?? undefined,
       icon: d.category === 'relight' ? 'sparkles' : 'wand',
     }));
     return [...mappedDynamic, ...GENERATOR_ENGINES];
@@ -209,6 +221,9 @@ export function EnginePickerPopover({
     allEngines.find((e) => (e.id || e.value) === (selectedEngineId || selectedModel)) ??
     allEngines[0];
 
+  const previewCost = Math.max(1, (previewEngine.creditCost ?? unitCost) * Math.max(1, batchCount));
+  const previewRemaining = Math.floor(Math.max(0, userCredits) / previewCost);
+
   const renderRow = (eng: EngineDefinition) => {
     const itemKey = eng.id || eng.value;
     const active = selectedEngineId
@@ -220,7 +235,7 @@ export function EnginePickerPopover({
         key={itemKey}
         type="button"
         onMouseEnter={() => setHoveredKey(itemKey)}
-        onClick={() => onSelect(eng.value, eng.id, eng.creditCost)}
+        onClick={() => onSelect(eng.value, eng.id, eng.creditCost, eng.defaultPrompt)}
         className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
           active
             ? 'bg-white/12 text-white font-semibold'
@@ -303,20 +318,28 @@ export function EnginePickerPopover({
             {previewEngine.description}
           </p>
         </div>
-        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/10 text-[10px] font-medium text-zinc-300">
-          <span className="px-2 py-0.5 rounded-md bg-white/8">
-            {previewEngine.resolutions}
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/8">
-            <Clock className="w-3 h-3 text-zinc-400" />
-            {previewEngine.eta}
-          </span>
-          <span
+        <div className="space-y-1.5 pt-2 border-t border-white/10 text-[10px] font-medium text-zinc-300">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="px-2 py-0.5 rounded-md bg-white/8">
+              {previewEngine.resolutions}
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/8">
+              <Clock className="w-3 h-3 text-zinc-400" />
+              {previewEngine.eta}
+            </span>
+            <span
+              dir="rtl"
+              className="px-2 py-0.5 rounded-md bg-[#F97316]/20 text-[#FB923C] font-bold"
+            >
+              {previewEngine.creditCost ?? unitCost} نقاط
+            </span>
+          </div>
+          <div
             dir="rtl"
-            className="px-2 py-0.5 rounded-md bg-[#F97316]/20 text-[#FB923C] font-bold"
+            className="text-[10px] text-emerald-400/90 font-medium text-right"
           >
-            {previewEngine.creditCost ?? unitCost} نقاط
-          </span>
+            يكفي لـ ~{previewRemaining} صورة
+          </div>
         </div>
       </div>
     </div>

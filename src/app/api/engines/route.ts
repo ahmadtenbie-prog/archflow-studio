@@ -12,7 +12,7 @@ export async function GET() {
     const { data, error } = await admin
       .from('ai_engines')
       .select(
-        'id, name, description, category, credit_cost, is_pinned, is_active'
+        'id, name, description, category, credit_cost, preview_image_url, default_prompt, is_pinned, is_active'
       )
       .eq('is_active', true)
       .order('is_pinned', { ascending: false })

@@ -81,6 +81,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
   const upstreamRefImage = useWorkflowStore((s) => s.getUpstreamImage(id, 'image-ref-in'));
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
+  const availableCredits = useAuthStore((s) => s.availableCredits);
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
   const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
@@ -119,6 +120,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const running = data.status === 'running';
   const effectiveUnitCost = data.engineCost ?? unitCost;
   const totalCost = effectiveUnitCost * batchCount;
+  const remainingImagesCount = Math.floor(Math.max(0, availableCredits) / Math.max(1, totalCost));
   const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
   const openLightbox = () => {
@@ -398,6 +400,20 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   من Prompt Enhancer
                 </span>
               )}
+              {data.engineDefaultPrompt &&
+                promptValue.trim() !== data.engineDefaultPrompt.trim() && (
+                  <button
+                    type="button"
+                    dir="rtl"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateNodeData(id, { prompt: data.engineDefaultPrompt });
+                    }}
+                    className="nodrag mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] font-medium text-white/90 cursor-pointer"
+                  >
+                    <span>إدراج البرومبت المقترح</span>
+                  </button>
+                )}
             </div>
 
             {/* Row 3: settings capsules + circular run */}
@@ -478,6 +494,13 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 >
                   <Settings2 className="w-3.5 h-3.5" />
                 </button>
+
+                <span
+                  dir="rtl"
+                  className="px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] font-medium text-emerald-300/95 whitespace-nowrap"
+                >
+                  يكفي لـ ~{remainingImagesCount} صورة
+                </span>
               </div>
 
               {/* Circular Run Button with Hover Credit Tooltip */}
@@ -486,7 +509,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   dir="rtl"
                   className="pointer-events-none opacity-0 group-hover/run:opacity-100 transition-opacity absolute bottom-full right-0 mb-2 whitespace-nowrap px-2.5 py-1 rounded-full bg-black/85 border border-white/15 text-white text-[11px] font-medium shadow-xl"
                 >
-                  {totalCost} نقاط
+                  {totalCost} نقاط • يكفي لـ ~{remainingImagesCount} صورة
                 </span>
                 <button
                   type="button"
@@ -515,12 +538,17 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 selectedEngineId={data.engineId}
                 dynamicEngines={dynamicEngines}
                 unitCost={unitCost}
-                onSelect={(model, engineId, creditCost) => {
+                userCredits={availableCredits}
+                batchCount={batchCount}
+                onSelect={(model, engineId, creditCost, defaultPrompt) => {
+                  const shouldAutoFill = !promptValue.trim() && Boolean(defaultPrompt?.trim());
                   updateNodeData(id, {
                     model,
                     engineId: engineId ?? undefined,
                     engineName: engineId ? model : undefined,
                     engineCost: creditCost ?? undefined,
+                    engineDefaultPrompt: defaultPrompt ?? undefined,
+                    ...(shouldAutoFill ? { prompt: defaultPrompt } : {}),
                     provider: 'runninghub',
                   });
                   setOpenPopover(null);

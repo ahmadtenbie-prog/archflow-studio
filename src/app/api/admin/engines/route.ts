@@ -47,6 +47,10 @@ export async function POST(request: Request) {
     prompt_node_id?: string;
     style_node_id?: string;
     credit_cost?: number;
+    preview_image_url?: string;
+    default_prompt?: string;
+    source_url?: string;
+    cost_usd?: number;
     is_pinned?: boolean;
   };
 
@@ -57,6 +61,11 @@ export async function POST(request: Request) {
       ? body.category
       : 'generate';
   const creditCost = Math.max(1, Math.floor(Number(body.credit_cost ?? 7)));
+  const parsedCostUsd = Number(body.cost_usd ?? 0.07);
+  const costUsd =
+    Number.isFinite(parsedCostUsd) && parsedCostUsd >= 0
+      ? Number(parsedCostUsd.toFixed(4))
+      : 0.07;
 
   if (!name || !appId) {
     return NextResponse.json(
@@ -77,6 +86,10 @@ export async function POST(request: Request) {
       prompt_node_id: body.prompt_node_id?.trim() || null,
       style_node_id: body.style_node_id?.trim() || null,
       credit_cost: creditCost,
+      preview_image_url: body.preview_image_url?.trim() || null,
+      default_prompt: body.default_prompt?.trim() || null,
+      source_url: body.source_url?.trim() || null,
+      cost_usd: costUsd,
       is_active: true,
       is_pinned: Boolean(body.is_pinned),
     })

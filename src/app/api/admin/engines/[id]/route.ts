@@ -35,6 +35,18 @@ export async function PATCH(
   if (typeof body.credit_cost === 'number' && body.credit_cost > 0) {
     updates.credit_cost = Math.floor(body.credit_cost);
   }
+  if (typeof body.preview_image_url === 'string') {
+    updates.preview_image_url = body.preview_image_url.trim() || null;
+  }
+  if (typeof body.default_prompt === 'string') {
+    updates.default_prompt = body.default_prompt.trim() || null;
+  }
+  if (typeof body.source_url === 'string') {
+    updates.source_url = body.source_url.trim() || null;
+  }
+  if (typeof body.cost_usd === 'number' && body.cost_usd >= 0) {
+    updates.cost_usd = Number(body.cost_usd.toFixed(4));
+  }
 
   const admin = createAdminClient();
   const { data, error } = await admin
