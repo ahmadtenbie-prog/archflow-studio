@@ -158,7 +158,8 @@ export async function uploadImageToRunningHub(params: {
   apiKey?: string;
   baseUrl: string;
 }): Promise<string> {
-  const apiKey = normalizeRunningHubApiKey(params.apiKey);
+  const envKey = (process.env.RUNNINGHUB_API_KEY || '').trim().replace(/^["']|["']$/g, '').trim();
+  const apiKey = envKey || normalizeRunningHubApiKey(params.apiKey);
   if (!apiKey) {
     console.error('[RunningHub Upload] RUNNINGHUB_API_KEY is empty or undefined');
     throw new Error('MISSING_RUNNINGHUB_CONFIG');
@@ -177,10 +178,11 @@ export async function uploadImageToRunningHub(params: {
   form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
 
   const uploadUrl = `${params.baseUrl}/task/openapi/upload`;
+  const uploadHost = new URL(uploadUrl).host || 'www.runninghub.ai';
   const res = await fetch(uploadUrl, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Host: uploadHost,
     },
     body: form,
     signal: AbortSignal.timeout(20000),
