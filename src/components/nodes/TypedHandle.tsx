@@ -12,6 +12,7 @@ interface TypedHandleProps {
   position?: Position;
   label?: string;
   top?: string;
+  left?: string;
   /** "orb" renders a 28px circular port outside the card with a type icon */
   variant?: 'dot' | 'orb';
   icon?: React.ReactNode;
@@ -24,19 +25,29 @@ export function TypedHandle({
   position = type === 'target' ? Position.Left : Position.Right,
   label,
   top = '50%',
+  left = '50%',
   variant = 'dot',
   icon,
 }: TypedHandleProps) {
   const color = PORT_COLORS[portType];
   const typeLabel = PORT_LABELS[portType];
   const isLeft = position === Position.Left;
+  const isTop = position === Position.Top;
+  const isBottom = position === Position.Bottom;
+  const isVertical = isTop || isBottom;
 
   if (variant === 'orb') {
     return (
       <div
-        style={{ top }}
-        className={`group/handle absolute -translate-y-1/2 pointer-events-none z-20 ${
-          isLeft ? '-left-4 -translate-x-full' : '-right-4 translate-x-full'
+        style={isVertical ? { left } : { top }}
+        className={`group/handle absolute pointer-events-none z-20 ${
+          isTop
+            ? '-top-4 -translate-y-full -translate-x-1/2'
+            : isBottom
+            ? '-bottom-4 translate-y-full -translate-x-1/2'
+            : isLeft
+            ? '-left-4 -translate-x-full -translate-y-1/2'
+            : '-right-4 translate-x-full -translate-y-1/2'
         }`}
       >
         <Handle
@@ -49,6 +60,7 @@ export function TypedHandle({
           style={{
             position: 'relative',
             top: 'auto',
+            bottom: 'auto',
             left: 'auto',
             right: 'auto',
             transform: 'none',
@@ -66,8 +78,14 @@ export function TypedHandle({
         </Handle>
         {label && (
           <span
-            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-[var(--af-node-chrome)] border border-[var(--af-border)] text-[var(--af-text-muted)] whitespace-nowrap opacity-0 group-hover/handle:opacity-100 transition-opacity ${
-              isLeft ? 'right-9' : 'left-9'
+            className={`pointer-events-none absolute px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-[var(--af-node-chrome)] border border-[var(--af-border)] text-[var(--af-text-muted)] whitespace-nowrap opacity-0 group-hover/handle:opacity-100 transition-opacity ${
+              isTop
+                ? 'bottom-9 left-1/2 -translate-x-1/2'
+                : isBottom
+                ? 'top-9 left-1/2 -translate-x-1/2'
+                : isLeft
+                ? 'top-1/2 -translate-y-1/2 right-9'
+                : 'top-1/2 -translate-y-1/2 left-9'
             }`}
           >
             {label}
