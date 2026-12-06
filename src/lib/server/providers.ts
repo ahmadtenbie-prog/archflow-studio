@@ -182,6 +182,7 @@ export async function uploadImageToRunningHub(params: {
   const res = await fetch(uploadUrl, {
     method: 'POST',
     headers: {
+      Authorization: `Bearer ${apiKey}`,
       Host: uploadHost,
     },
     body: form,
