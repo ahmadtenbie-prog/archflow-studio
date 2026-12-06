@@ -80,6 +80,9 @@ export interface ImageGeneratorNodeData
   provider: ExecutionProvider;
   aspectRatio: AspectRatio;
   model: GeneratorModel;
+  engineId?: string;
+  engineName?: string;
+  engineCost?: number;
   workflowId?: string;
   /** null/undefined = follow the connected upstream prompt */
   prompt?: string | null;

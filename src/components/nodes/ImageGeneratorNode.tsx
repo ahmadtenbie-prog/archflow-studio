@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Position, type NodeProps } from '@xyflow/react';
 import {
   AlertCircle,
@@ -19,6 +19,7 @@ import type {
   ImageGeneratorFlowNode,
   RenderResolution,
 } from '@/types/workflow';
+import type { PublicAiEngine } from '@/lib/ai/engines';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import { useServerCreditCost } from '@/lib/useServerCreditCost';
 import { useWorkflowStore } from '@/store/workflowStore';
@@ -82,6 +83,26 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
+  const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/engines', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = (await res.json()) as { ok?: boolean; engines?: PublicAiEngine[] };
+        if (active && json.ok && Array.isArray(json.engines)) {
+          setDynamicEngines(json.engines);
+        }
+      } catch {
+        // fallback to built-in engines
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [openPopover, setOpenPopover] = useState<
     'engine' | 'ratio' | 'resolution' | 'advanced' | null
   >(null);
@@ -96,12 +117,13 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const promptValue = data.prompt ?? upstreamText ?? '';
   const followsUpstream = data.prompt == null && !!upstreamText;
   const running = data.status === 'running';
-  const totalCost = unitCost * batchCount;
+  const effectiveUnitCost = data.engineCost ?? unitCost;
+  const totalCost = effectiveUnitCost * batchCount;
   const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
   const openLightbox = () => {
     if (!data.outputUrl) return;
-    setLightboxImage({ url: data.outputUrl, title: `${data.model} • ${aspectRatio} Architectural Render` });
+    setLightboxImage({ url: data.outputUrl, title: `${data.engineName || data.model} • ${aspectRatio} Architectural Render` });
   };
 
   const disconnectRefEdge = () => {
@@ -141,6 +163,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         prompt,
         aspectRatio,
         model: data.model,
+        engineId: data.engineId || undefined,
         refImageUrl,
         resolution,
         structureStrength: data.structureStrength,
@@ -160,7 +183,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       const base = json.error || 'تعذر توليد الصورة';
       throw new Error(json.refunded ? `${base} — تم استرداد النقاط المحجوزة دون نقصان` : base);
     }
-    return { imageUrl: json.imageUrl, creditsUsed: json.creditsUsed ?? unitCost };
+    return { imageUrl: json.imageUrl, creditsUsed: json.creditsUsed ?? effectiveUnitCost };
   };
 
   const handleGenerate = async () => {
@@ -411,7 +434,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   }}
                   className={`${GLASS_PILL} max-w-[140px] cursor-pointer`}
                 >
-                  <span className="truncate">{data.model}</span>
+                  <span className="truncate">{data.engineName || data.model}</span>
                   <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
                 </button>
 
@@ -489,9 +512,17 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
             {openPopover === 'engine' && (
               <EnginePickerPopover
                 selectedModel={data.model}
+                selectedEngineId={data.engineId}
+                dynamicEngines={dynamicEngines}
                 unitCost={unitCost}
-                onSelect={(model) => {
-                  updateNodeData(id, { model, provider: 'runninghub' });
+                onSelect={(model, engineId, creditCost) => {
+                  updateNodeData(id, {
+                    model,
+                    engineId: engineId ?? undefined,
+                    engineName: engineId ? model : undefined,
+                    engineCost: creditCost ?? undefined,
+                    provider: 'runninghub',
+                  });
                   setOpenPopover(null);
                 }}
               />

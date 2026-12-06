@@ -226,3 +226,125 @@ export async function generateWithRunningHub(
     baseUrl: params.baseUrl,
   });
 }
+
+export interface RunningHubAiAppV2Node {
+  nodeId: string;
+  fieldName: string;
+  fieldValue: string;
+  description?: string;
+}
+
+export async function runRunningHubAiAppV2(params: {
+  appId: string;
+  nodeInfoList: RunningHubAiAppV2Node[];
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ taskId: string; imageUrl: string }> {
+  const { sanitizeRunningHubBaseUrl, uploadImageToRunningHub } = await import(
+    '@/lib/server/providers'
+  );
+
+  const apiKey = params.apiKey?.trim() || process.env.RUNNINGHUB_API_KEY?.trim();
+  const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
+
+  if (!apiKey) {
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
+  const resolvedNodes = await Promise.all(
+    params.nodeInfoList.map(async (item) => {
+      if (item.fieldValue.startsWith('data:image/')) {
+        const fileName = await uploadImageToRunningHub({
+          dataUrl: item.fieldValue,
+          apiKey,
+          baseUrl,
+        });
+        return { ...item, fieldValue: fileName };
+      }
+      return item;
+    })
+  );
+
+  const runRes = await fetch(`${baseUrl}/openapi/v2/run/ai-app/${params.appId}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      nodeInfoList: resolvedNodes,
+      instanceType: 'default',
+      usePersonalQueue: 'false',
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+
+  if (!runRes.ok) {
+    const errText = await runRes.text().catch(() => '');
+    throw new Error(
+      `Cloud engine run failed (${runRes.status}): ${errText.slice(0, 140) || runRes.statusText}`
+    );
+  }
+
+  const runJson = (await runRes.json()) as {
+    taskId?: string;
+    status?: string;
+    errorMessage?: string;
+    results?: Array<{ url?: string; fileUrl?: string }>;
+    data?: { taskId?: string };
+    msg?: string;
+  };
+
+  const immediateUrl =
+    runJson.results?.[0]?.url || runJson.results?.[0]?.fileUrl;
+  const taskId = runJson.taskId || runJson.data?.taskId || '';
+
+  if (immediateUrl) {
+    return { taskId, imageUrl: immediateUrl };
+  }
+
+  if (!taskId) {
+    throw new Error(runJson.errorMessage || runJson.msg || 'Engine did not return taskId');
+  }
+
+  // Poll OpenAPI v2 query endpoint up to ~120s
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const queryRes = await fetch(`${baseUrl}/openapi/v2/query`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ taskId }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!queryRes.ok) continue;
+
+    const queryJson = (await queryRes.json()) as {
+      status?: string;
+      errorMessage?: string;
+      results?: Array<{ url?: string; fileUrl?: string }>;
+      data?: { status?: string; results?: Array<{ url?: string; fileUrl?: string }> };
+    };
+
+    const status = (queryJson.status || queryJson.data?.status || '').toUpperCase();
+    const results = queryJson.results || queryJson.data?.results;
+
+    if (status === 'FAILED') {
+      throw new Error(queryJson.errorMessage || 'Cloud engine execution failed');
+    }
+
+    if (status === 'SUCCESS' || (results && results.length > 0)) {
+      const url = results?.[0]?.url || results?.[0]?.fileUrl;
+      if (!url) {
+        throw new Error('Engine completed without output image URL');
+      }
+      return { taskId, imageUrl: url };
+    }
+  }
+
+  throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
+}

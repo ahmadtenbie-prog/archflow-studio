@@ -1,0 +1,49 @@
+export type AiEngineCategory = 'generate' | 'relight' | 'upscale';
+
+export interface PublicAiEngine {
+  id: string;
+  name: string;
+  description: string;
+  category: AiEngineCategory;
+  credit_cost: number;
+  is_pinned: boolean;
+}
+
+export interface ServerAiEngine extends PublicAiEngine {
+  app_id: string;
+  image_node_id: string | null;
+  prompt_node_id: string | null;
+  style_node_id: string | null;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export const FALLBACK_DAY_TO_NIGHT_ID = 'seed-day-to-night-1961082835123814402';
+
+export const FALLBACK_SERVER_ENGINES: ServerAiEngine[] = [
+  {
+    id: FALLBACK_DAY_TO_NIGHT_ID,
+    name: 'إضاءة ليلية معمارية (Day to Night)',
+    description:
+      'تحويل المشاهد النهارية للعمارة واللاندسكيب إلى لقطة ليلية مع إبراز الإضاءة والحفاظ على الكتلة والتفاصيل',
+    category: 'relight',
+    app_id: '1961082835123814402',
+    image_node_id: '1',
+    prompt_node_id: '5',
+    style_node_id: null,
+    credit_cost: 7,
+    is_active: true,
+    is_pinned: true,
+  },
+];
+
+export function toPublicEngine(engine: ServerAiEngine): PublicAiEngine {
+  return {
+    id: engine.id,
+    name: engine.name,
+    description: engine.description ?? '',
+    category: engine.category,
+    credit_cost: engine.credit_cost,
+    is_pinned: engine.is_pinned,
+  };
+}

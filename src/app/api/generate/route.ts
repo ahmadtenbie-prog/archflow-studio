@@ -3,7 +3,14 @@ import net from 'node:net';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { generateWithRunningHub } from '@/lib/ai/providers';
+import {
+  generateWithRunningHub,
+  runRunningHubAiAppV2,
+} from '@/lib/ai/providers';
+import {
+  FALLBACK_SERVER_ENGINES,
+  type ServerAiEngine,
+} from '@/lib/ai/engines';
 import {
   IMAGE_GENERATE_CREDITS,
   commit_credits,
@@ -86,8 +93,10 @@ interface GenerateRequestBody {
   prompt?: string;
   aspectRatio?: string;
   model?: string;
+  engineId?: string;
   refImageUrl?: string | null;
   referenceImageUrl?: string | null;
+  styleImageUrl?: string | null;
   workflowId?: string;
   idempotencyKey?: string;
   resolution?: string;
@@ -131,10 +140,13 @@ export async function POST(request: Request) {
     const prompt = body.prompt?.trim() ?? '';
     const aspectRatio = body.aspectRatio?.trim() || '16:9';
     const model = body.model?.trim() || 'Flux Pro';
+    const engineId = body.engineId?.trim();
 
     let refImageUrl: string | undefined;
+    let styleImageUrl: string | undefined;
     try {
       refImageUrl = validateRefImage(body.refImageUrl ?? body.referenceImageUrl);
+      styleImageUrl = validateRefImage(body.styleImageUrl);
     } catch (err) {
       return NextResponse.json(
         {
@@ -161,21 +173,43 @@ export async function POST(request: Request) {
     const rhBaseUrl =
       request.headers.get('x-runninghub-base-url')?.trim() ||
       process.env.RUNNINGHUB_BASE_URL?.trim();
+
+    const admin = createAdminClient();
+    let activeEngine: ServerAiEngine | null = null;
+
+    if (engineId) {
+      const { data: dbEngine } = await admin
+        .from('ai_engines')
+        .select('*')
+        .eq('id', engineId)
+        .eq('is_active', true)
+        .maybeSingle();
+
+      if (dbEngine) {
+        activeEngine = dbEngine as ServerAiEngine;
+      } else {
+        activeEngine =
+          FALLBACK_SERVER_ENGINES.find((e) => e.id === engineId) ?? null;
+      }
+    }
+
     const workflowId =
       body.workflowId?.trim() ||
       process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
 
-    if (!rhKey || !workflowId) {
+    if (!rhKey || (!activeEngine && !workflowId)) {
       return NextResponse.json(
         {
           ok: false,
-          provider: 'runninghub',
-          error: 'يرجى إدخال Workflow ID وتفعيل مفتاح RunningHub على السيرفر',
+          error: 'يرجى تفعيل مفتاح الخادم السحابي وإعداد المسار المطلوب',
         },
         { status: 503 }
       );
     }
 
+    const creditCost = activeEngine
+      ? activeEngine.credit_cost
+      : IMAGE_GENERATE_CREDITS;
     const idempotencyKey =
       body.idempotencyKey?.trim() ||
       `generate:${user.id}:${crypto.randomUUID()}`;
@@ -183,9 +217,9 @@ export async function POST(request: Request) {
     try {
       jobId = await reserve_credits({
         userId: user.id,
-        credits: IMAGE_GENERATE_CREDITS,
+        credits: creditCost,
         provider: 'runninghub',
-        model,
+        model: activeEngine ? activeEngine.name : model,
         idempotencyKey,
       });
     } catch (err) {
@@ -194,7 +228,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             ok: false,
-            error: `رصيدك غير كافٍ (التوليد يتطلب ${IMAGE_GENERATE_CREDITS} نقاط)`,
+            error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} نقاط)`,
           },
           { status: 402 }
         );
@@ -202,27 +236,65 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: msg }, { status: 500 });
     }
 
-    const rhResult = await generateWithRunningHub({
-      prompt,
-      aspectRatio,
-      model,
-      refImageUrl,
-      workflowId,
-      advanced: {
-        resolution: ['1K', '2K', '4K'].includes(body.resolution ?? '')
-          ? body.resolution
-          : undefined,
-        structureStrength: clampPercent(body.structureStrength),
-        styleAdherence: clampPercent(body.styleAdherence),
-        seed: sanitizeSeed(body.seed),
-      },
-      apiKey: rhKey,
-      baseUrl: rhBaseUrl,
-    });
+    let rhResult: { taskId: string; imageUrl: string };
+
+    if (activeEngine) {
+      const nodeInfoList: {
+        nodeId: string;
+        fieldName: string;
+        fieldValue: string;
+      }[] = [];
+
+      if (activeEngine.image_node_id && refImageUrl) {
+        nodeInfoList.push({
+          nodeId: activeEngine.image_node_id,
+          fieldName: 'image',
+          fieldValue: refImageUrl,
+        });
+      }
+      if (activeEngine.prompt_node_id && prompt) {
+        nodeInfoList.push({
+          nodeId: activeEngine.prompt_node_id,
+          fieldName: 'text',
+          fieldValue: prompt,
+        });
+      }
+      if (activeEngine.style_node_id && (styleImageUrl || refImageUrl)) {
+        nodeInfoList.push({
+          nodeId: activeEngine.style_node_id,
+          fieldName: 'image',
+          fieldValue: styleImageUrl || refImageUrl!,
+        });
+      }
+
+      rhResult = await runRunningHubAiAppV2({
+        appId: activeEngine.app_id,
+        nodeInfoList,
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
+    } else {
+      rhResult = await generateWithRunningHub({
+        prompt,
+        aspectRatio,
+        model,
+        refImageUrl,
+        workflowId,
+        advanced: {
+          resolution: ['1K', '2K', '4K'].includes(body.resolution ?? '')
+            ? body.resolution
+            : undefined,
+          structureStrength: clampPercent(body.structureStrength),
+          styleAdherence: clampPercent(body.styleAdherence),
+          seed: sanitizeSeed(body.seed),
+        },
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
+    }
 
     await commit_credits({ jobId, outputUrl: rhResult.imageUrl });
 
-    const admin = createAdminClient();
     const { data: wallet } = await admin
       .from('wallets')
       .select('available_credits')
@@ -235,7 +307,7 @@ export async function POST(request: Request) {
       provider: 'runninghub',
       imageUrl: rhResult.imageUrl,
       remainingCredits: wallet?.available_credits ?? 0,
-      creditsUsed: IMAGE_GENERATE_CREDITS,
+      creditsUsed: creditCost,
       jobId,
     });
   } catch (err) {

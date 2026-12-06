@@ -16,8 +16,10 @@ import type {
   GeneratorModel,
   RenderResolution,
 } from '@/types/workflow';
+import type { PublicAiEngine } from '@/lib/ai/engines';
 
 export interface EngineDefinition {
+  id?: string;
   value: GeneratorModel;
   label: string;
   section: 'pinned' | 'featured';
@@ -26,6 +28,7 @@ export interface EngineDefinition {
   resolutions: string;
   eta: string;
   previewImage: string;
+  creditCost?: number;
   icon: 'auto' | 'sparkles' | 'cpu' | 'wand' | 'zap' | 'layers';
 }
 
@@ -145,34 +148,97 @@ function EngineIcon({ kind }: { kind: EngineDefinition['icon'] }) {
 
 export function EnginePickerPopover({
   selectedModel,
+  selectedEngineId,
+  dynamicEngines = [],
   unitCost,
   onSelect,
 }: {
   selectedModel: GeneratorModel;
+  selectedEngineId?: string;
+  dynamicEngines?: PublicAiEngine[];
   unitCost: number;
-  onSelect: (model: GeneratorModel) => void;
+  onSelect: (model: GeneratorModel, engineId?: string, creditCost?: number) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [hovered, setHovered] = useState<GeneratorModel>(selectedModel);
+  const [hoveredKey, setHoveredKey] = useState<string>(
+    selectedEngineId || selectedModel
+  );
+
+  const allEngines = useMemo<EngineDefinition[]>(() => {
+    const mappedDynamic: EngineDefinition[] = dynamicEngines.map((d) => ({
+      id: d.id,
+      value: d.name as GeneratorModel,
+      label: d.name,
+      section: d.is_pinned ? 'pinned' : 'featured',
+      badge:
+        d.category === 'relight'
+          ? 'Relight'
+          : d.category === 'upscale'
+          ? 'Upscale'
+          : 'Cloud',
+      description:
+        d.description || 'محرك معالجة وتوليد معماري سحابي جاهز للتشغيل.',
+      resolutions: '2K-4K',
+      eta: '~15s',
+      previewImage:
+        d.category === 'relight'
+          ? '/renders/materials-facade.jpg'
+          : '/renders/villa-upscaled.jpg',
+      creditCost: d.credit_cost,
+      icon: d.category === 'relight' ? 'sparkles' : 'wand',
+    }));
+    return [...mappedDynamic, ...GENERATOR_ENGINES];
+  }, [dynamicEngines]);
 
   const q = query.trim().toLowerCase();
   const filtered = useMemo(
     () =>
-      GENERATOR_ENGINES.filter(
+      allEngines.filter(
         (e) =>
           !q ||
           e.label.toLowerCase().includes(q) ||
           e.description.toLowerCase().includes(q)
       ),
-    [q]
+    [allEngines, q]
   );
 
   const pinned = filtered.filter((e) => e.section === 'pinned');
   const featured = filtered.filter((e) => e.section === 'featured');
   const previewEngine =
-    GENERATOR_ENGINES.find((e) => e.value === hovered) ??
-    GENERATOR_ENGINES.find((e) => e.value === selectedModel) ??
-    GENERATOR_ENGINES[0];
+    allEngines.find((e) => (e.id || e.value) === hoveredKey) ??
+    allEngines.find((e) => (e.id || e.value) === (selectedEngineId || selectedModel)) ??
+    allEngines[0];
+
+  const renderRow = (eng: EngineDefinition) => {
+    const itemKey = eng.id || eng.value;
+    const active = selectedEngineId
+      ? eng.id === selectedEngineId
+      : !eng.id && selectedModel === eng.value;
+
+    return (
+      <button
+        key={itemKey}
+        type="button"
+        onMouseEnter={() => setHoveredKey(itemKey)}
+        onClick={() => onSelect(eng.value, eng.id, eng.creditCost)}
+        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
+          active
+            ? 'bg-white/12 text-white font-semibold'
+            : 'text-zinc-300 hover:bg-white/8 hover:text-white'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <EngineIcon kind={eng.icon} />
+          <span className="truncate">{eng.label}</span>
+        </span>
+        {eng.badge && (
+          <span className="shrink-0 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-medium text-zinc-300">
+            {eng.badge}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
     <div
@@ -200,32 +266,7 @@ export function EnginePickerPopover({
               <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                 PINNED
               </div>
-              {pinned.map((eng) => {
-                const active = selectedModel === eng.value;
-                return (
-                  <button
-                    key={eng.value}
-                    type="button"
-                    onMouseEnter={() => setHovered(eng.value)}
-                    onClick={() => onSelect(eng.value)}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-white/12 text-white font-semibold'
-                        : 'text-zinc-300 hover:bg-white/8 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <EngineIcon kind={eng.icon} />
-                      <span className="truncate">{eng.label}</span>
-                    </span>
-                    {eng.badge && (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-medium text-zinc-300">
-                        {eng.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              {pinned.map(renderRow)}
             </div>
           )}
 
@@ -234,32 +275,7 @@ export function EnginePickerPopover({
               <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                 FEATURED
               </div>
-              {featured.map((eng) => {
-                const active = selectedModel === eng.value;
-                return (
-                  <button
-                    key={eng.value}
-                    type="button"
-                    onMouseEnter={() => setHovered(eng.value)}
-                    onClick={() => onSelect(eng.value)}
-                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-white/12 text-white font-semibold'
-                        : 'text-zinc-300 hover:bg-white/8 hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <EngineIcon kind={eng.icon} />
-                      <span className="truncate">{eng.label}</span>
-                    </span>
-                    {eng.badge && (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-medium text-zinc-300">
-                        {eng.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              {featured.map(renderRow)}
             </div>
           )}
         </div>
@@ -299,7 +315,7 @@ export function EnginePickerPopover({
             dir="rtl"
             className="px-2 py-0.5 rounded-md bg-[#F97316]/20 text-[#FB923C] font-bold"
           >
-            {unitCost} نقاط
+            {previewEngine.creditCost ?? unitCost} نقاط
           </span>
         </div>
       </div>

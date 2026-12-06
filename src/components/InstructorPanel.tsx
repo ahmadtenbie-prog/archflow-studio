@@ -6,14 +6,18 @@ import {
   Check,
   Coins,
   Copy,
+  Cpu,
   Loader2,
+  Pin,
   Plus,
+  Power,
   RefreshCw,
   Share2,
   Ticket,
   Trash2,
   Users,
 } from 'lucide-react';
+import type { AiEngineCategory, ServerAiEngine } from '@/lib/ai/engines';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
 
@@ -75,6 +79,20 @@ export function InstructorPanel({
   const [copied, setCopied] = useState(false);
   const [recentCodes, setRecentCodes] = useState<AdminCodeRecord[]>([]);
 
+  const [engines, setEngines] = useState<ServerAiEngine[]>([]);
+  const [loadingEngines, setLoadingEngines] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
+  const [savingEngine, setSavingEngine] = useState(false);
+  const [engineName, setEngineName] = useState('');
+  const [engineDesc, setEngineDesc] = useState('');
+  const [engineCategory, setEngineCategory] = useState<AiEngineCategory>('generate');
+  const [engineAppId, setEngineAppId] = useState('');
+  const [engineImageNodeId, setEngineImageNodeId] = useState('1');
+  const [enginePromptNodeId, setEnginePromptNodeId] = useState('5');
+  const [engineStyleNodeId, setEngineStyleNodeId] = useState('');
+  const [engineCreditCost, setEngineCreditCost] = useState(7);
+  const [enginePinned, setEnginePinned] = useState(true);
+
   const fetchStudents = useCallback(async () => {
     setLoadingStudents(true);
     setStudentsError(null);
@@ -117,13 +135,36 @@ export function InstructorPanel({
     }
   }, []);
 
+  const fetchEngines = useCallback(async () => {
+    setLoadingEngines(true);
+    setEngineError(null);
+    try {
+      const res = await fetch('/api/admin/engines', { cache: 'no-store' });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        engines?: ServerAiEngine[];
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setEngineError(json.error || 'تعذر جلب المحركات');
+        return;
+      }
+      setEngines(Array.isArray(json.engines) ? json.engines : []);
+    } catch {
+      setEngineError('تعذر الاتصال بالخادم');
+    } finally {
+      setLoadingEngines(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const [studentsRes, codesRes] = await Promise.all([
+        const [studentsRes, codesRes, enginesRes] = await Promise.all([
           fetch('/api/admin/students', { cache: 'no-store' }),
           fetch('/api/admin/codes', { cache: 'no-store' }),
+          fetch('/api/admin/engines', { cache: 'no-store' }),
         ]);
 
         if (!active) return;
@@ -149,6 +190,16 @@ export function InstructorPanel({
             setRecentCodes(cJson.codes);
           }
         }
+
+        if (enginesRes.ok) {
+          const eJson = (await enginesRes.json()) as {
+            ok?: boolean;
+            engines?: ServerAiEngine[];
+          };
+          if (active && eJson.ok && Array.isArray(eJson.engines)) {
+            setEngines(eJson.engines);
+          }
+        }
       } catch {
         // ignore initial fetch errors
       }
@@ -157,6 +208,80 @@ export function InstructorPanel({
       active = false;
     };
   }, []);
+
+  const handleCreateEngine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEngine(true);
+    setEngineError(null);
+    try {
+      const res = await fetch('/api/admin/engines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: engineName.trim(),
+          description: engineDesc.trim() || undefined,
+          category: engineCategory,
+          app_id: engineAppId.trim(),
+          image_node_id: engineImageNodeId.trim() || undefined,
+          prompt_node_id: enginePromptNodeId.trim() || undefined,
+          style_node_id: engineStyleNodeId.trim() || undefined,
+          credit_cost: engineCreditCost,
+          is_pinned: enginePinned,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setEngineError(json.error || 'تعذر حفظ المحرك');
+        return;
+      }
+      setEngineName('');
+      setEngineDesc('');
+      setEngineAppId('');
+      setEngineStyleNodeId('');
+      await fetchEngines();
+    } catch {
+      setEngineError('تعذر الاتصال بالخادم');
+    } finally {
+      setSavingEngine(false);
+    }
+  };
+
+  const handleToggleEngine = async (
+    id: string,
+    patch: Partial<Pick<ServerAiEngine, 'is_active' | 'is_pinned'>>
+  ) => {
+    setEngineError(null);
+    try {
+      const res = await fetch(`/api/admin/engines/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setEngineError(json.error || 'تعذر تحديث المحرك');
+        return;
+      }
+      await fetchEngines();
+    } catch {
+      setEngineError('تعذر الاتصال بالخادم');
+    }
+  };
+
+  const handleDeleteEngine = async (id: string) => {
+    setEngineError(null);
+    try {
+      const res = await fetch(`/api/admin/engines/${id}`, { method: 'DELETE' });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setEngineError(json.error || 'تعذر حذف المحرك');
+        return;
+      }
+      await fetchEngines();
+    } catch {
+      setEngineError('تعذر الاتصال بالخادم');
+    }
+  };
 
   const handleGrantCredits = async (userId: string, amount: number) => {
     setGrantingUserId(userId);
@@ -593,6 +718,270 @@ export function InstructorPanel({
                         )}
                         <span>10</span>
                       </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* AI Engines Importer & Manager (RunningHub OpenAPI v2) */}
+      <div className="rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-[var(--af-accent)]" />
+            <h3 className="text-xs font-bold text-[var(--af-text)]">
+              استيراد وإدارة محركات الذكاء الاصطناعي (RunningHub OpenAPI v2)
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={fetchEngines}
+            disabled={loadingEngines}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface-3)] border border-[var(--af-border)] text-[11px] font-semibold text-[var(--af-text)] cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${loadingEngines ? 'animate-spin' : ''}`} />
+            <span>تحديث</span>
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleCreateEngine}
+          className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+        >
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              اسم المحرك للطالب
+            </label>
+            <input
+              type="text"
+              required
+              value={engineName}
+              onChange={(e) => setEngineName(e.target.value)}
+              placeholder="إضاءة ليلية معمارية"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              التصنيف
+            </label>
+            <select
+              value={engineCategory}
+              onChange={(e) => setEngineCategory(e.target.value as AiEngineCategory)}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            >
+              <option value="generate">توليد معماري (generate)</option>
+              <option value="relight">تعديل إضاءة/خامات (relight)</option>
+              <option value="upscale">رفع دقة (upscale)</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              App ID (RunningHub v2)
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              required
+              value={engineAppId}
+              onChange={(e) => setEngineAppId(e.target.value)}
+              placeholder="1961082835123814402"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              التكلفة (نقاط)
+            </label>
+            <input
+              type="number"
+              min={1}
+              required
+              value={engineCreditCost}
+              onChange={(e) => setEngineCreditCost(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              Image Node ID
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              value={engineImageNodeId}
+              onChange={(e) => setEngineImageNodeId(e.target.value)}
+              placeholder="1"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              Prompt Node ID
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              value={enginePromptNodeId}
+              onChange={(e) => setEnginePromptNodeId(e.target.value)}
+              placeholder="5"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              Style Node ID (اختياري)
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              value={engineStyleNodeId}
+              onChange={(e) => setEngineStyleNodeId(e.target.value)}
+              placeholder="اختياري"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs font-mono text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--af-text-muted)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={enginePinned}
+                onChange={(e) => setEnginePinned(e.target.checked)}
+                className="accent-[var(--af-accent)]"
+              />
+              <span>تثبيت في الأعلى</span>
+            </label>
+            <button
+              type="submit"
+              disabled={savingEngine}
+              className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] text-xs font-bold shadow-lg shadow-orange-500/20 cursor-pointer disabled:opacity-60"
+            >
+              {savingEngine ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              <span>استيراد المحرك</span>
+            </button>
+          </div>
+
+          <div className="md:col-span-4 space-y-1">
+            <label className="block text-[11px] font-semibold text-[var(--af-text-muted)]">
+              وصف مختصر للطالب (اختياري)
+            </label>
+            <input
+              type="text"
+              value={engineDesc}
+              onChange={(e) => setEngineDesc(e.target.value)}
+              placeholder="تحويل اللقطات النهارية إلى إضاءة ليلية دافئة مع الحفاظ على الكتلة المعمارية"
+              className="w-full px-3 py-2 rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs text-[var(--af-text)] focus:outline-none focus:border-[var(--af-accent)]"
+            />
+          </div>
+        </form>
+
+        {engineError && (
+          <div className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400">
+            {engineError}
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead>
+              <tr className="border-b border-[var(--af-border)] text-[var(--af-text-subtle)] text-[11px]">
+                <th className="py-2 px-3">المحرك</th>
+                <th className="py-2 px-3">التصنيف</th>
+                <th className="py-2 px-3">App ID</th>
+                <th className="py-2 px-3">العُقد (Img / Prompt / Style)</th>
+                <th className="py-2 px-3">النقاط</th>
+                <th className="py-2 px-3">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--af-border)]">
+              {engines.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-6 text-center text-[var(--af-text-muted)] text-xs"
+                  >
+                    لا توجد محركات مضافة بعد.
+                  </td>
+                </tr>
+              ) : (
+                engines.map((eng) => (
+                  <tr key={eng.id} className="hover:bg-[var(--af-surface-2)]/50">
+                    <td className="py-2.5 px-3">
+                      <div className="font-bold text-[var(--af-text)]">{eng.name}</div>
+                      {eng.description && (
+                        <div className="text-[10px] text-[var(--af-text-muted)] truncate max-w-[220px]">
+                          {eng.description}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[10px] font-mono text-[var(--af-text-muted)]">
+                        {eng.category}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--af-text-muted)]" dir="ltr">
+                      {eng.app_id}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--af-text-muted)]" dir="ltr">
+                      {eng.image_node_id || '—'} / {eng.prompt_node_id || '—'} /{' '}
+                      {eng.style_node_id || '—'}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-[var(--af-accent)]">
+                      {eng.credit_cost}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleEngine(eng.id, { is_pinned: !eng.is_pinned })
+                          }
+                          title={eng.is_pinned ? 'إلغاء التثبيت' : 'تثبيت في Pinned'}
+                          className={`p-1.5 rounded-lg border cursor-pointer ${
+                            eng.is_pinned
+                              ? 'bg-[var(--af-accent)]/15 border-[var(--af-accent)]/40 text-[var(--af-accent)]'
+                              : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text-subtle)]'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleEngine(eng.id, { is_active: !eng.is_active })
+                          }
+                          title={eng.is_active ? 'تعطيل المحرك' : 'تفعيل المحرك'}
+                          className={`p-1.5 rounded-lg border cursor-pointer ${
+                            eng.is_active
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                              : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text-subtle)]'
+                          }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteEngine(eng.id)}
+                          title="حذف المحرك"
+                          className="p-1.5 rounded-lg bg-[var(--af-surface-2)] border border-[var(--af-border)] text-[var(--af-text-subtle)] hover:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
