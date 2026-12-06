@@ -1033,3 +1033,223 @@ export async function runRunningHubStandardV2(params: {
 
   throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
 }
+
+export async function runFlux3V2(params: {
+  variant: 'flux3' | 'flux3-klein';
+  prompt: string;
+  resolution?: string;
+  aspectRatio?: string;
+  imageUrls?: string[];
+  apiKey?: string;
+  baseUrl?: string;
+}): Promise<{ taskId: string; imageUrl: string }> {
+  const {
+    extractRunningHubErrorMessage,
+    normalizeRunningHubApiKey,
+    sanitizeRunningHubBaseUrl,
+  } = await import('@/lib/server/providers');
+
+  const apiKey = normalizeRunningHubApiKey(params.apiKey);
+  const baseUrl = sanitizeRunningHubBaseUrl(params.baseUrl);
+
+  if (!apiKey) {
+    console.error('[FLUX 3 v2] RUNNINGHUB_API_KEY is empty or undefined');
+    throw new Error('MISSING_RUNNINGHUB_CONFIG');
+  }
+
+  const prompt = params.prompt.trim().slice(0, 20000);
+  if (!prompt) {
+    throw new Error('يرجى إدخال برومبت نصي لتشغيل محرك FLUX 3');
+  }
+
+  const normalizedRes = (params.resolution || '1k').trim().toLowerCase();
+  const resolution = NANO_BANANA_PRO_RESOLUTIONS.has(normalizedRes)
+    ? normalizedRes
+    : '1k';
+
+  const rawImages = (params.imageUrls ?? []).filter(Boolean).slice(0, 10);
+  const hasImages = rawImages.length > 0;
+
+  const resolvedImageUrls = hasImages
+    ? await Promise.all(
+        rawImages.map(async (img) => {
+          if (!img.startsWith('data:image/')) return img;
+          try {
+            const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+            if (!match) return img;
+            const mimeType = match[1];
+            const buffer = Buffer.from(match[2], 'base64');
+            const ext = mimeType.includes('png') ? 'png' : 'jpg';
+            const form = new FormData();
+            form.append('file', new Blob([buffer], { type: mimeType }), `upload.${ext}`);
+
+            const upRes = await fetch(`${baseUrl}/openapi/v2/media/upload/binary`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${apiKey}` },
+              body: form,
+              signal: AbortSignal.timeout(20000),
+            });
+            if (upRes.ok) {
+              const upJson = (await upRes.json().catch(() => ({}))) as {
+                data?: { download_url?: string; url?: string };
+              };
+              const uploadedUrl = upJson.data?.download_url || upJson.data?.url;
+              if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+                return uploadedUrl;
+              }
+            }
+          } catch {
+            // Fall back to Base64 data URI directly (supported by RunningHub v2)
+          }
+          return img;
+        })
+      )
+    : [];
+
+  const validRatio =
+    params.aspectRatio && NANO_BANANA_ALLOWED_RATIOS.has(params.aspectRatio)
+      ? params.aspectRatio
+      : undefined;
+
+  let endpoint: string;
+  let requestBody: Record<string, unknown>;
+
+  if (params.variant === 'flux3' && hasImages) {
+    endpoint = `${baseUrl}/openapi/v2/rhart-image-flux3/image-to-image`;
+    requestBody = {
+      imageUrls: resolvedImageUrls,
+      prompt,
+      aspectRatio: validRatio || 'auto',
+      resolution,
+      grounding: true,
+      safetyTolerance: 2,
+    };
+  } else if (params.variant === 'flux3-klein' && hasImages) {
+    endpoint = `${baseUrl}/openapi/v2/rhart-image-flux3-klein/image-to-image`;
+    requestBody = {
+      imageUrls: resolvedImageUrls,
+      prompt,
+      aspectRatio: validRatio || 'auto',
+      resolution,
+      steps: 16,
+      outputFormat: 'jpeg',
+      safetyTolerance: 2,
+    };
+  } else {
+    // Text-only for both Flux 3 and Flux 3 Klein
+    endpoint = `${baseUrl}/openapi/v2/rhart-image-flux3-klein/text-to-image`;
+    requestBody = {
+      prompt,
+      aspectRatio: !validRatio || validRatio === 'auto' ? '1:1' : validRatio,
+      resolution,
+      steps: 16,
+      outputFormat: 'jpeg',
+      safetyTolerance: 2,
+    };
+  }
+
+  const submitRes = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(25000),
+  });
+
+  if (!submitRes.ok) {
+    const errText = await submitRes.text().catch(() => '');
+    let parsedErr: unknown = null;
+    try {
+      parsedErr = JSON.parse(errText);
+    } catch {
+      // raw text
+    }
+    const detail = parsedErr
+      ? extractRunningHubErrorMessage(parsedErr, errText.slice(0, 220) || submitRes.statusText)
+      : errText.slice(0, 220) || submitRes.statusText;
+    throw new Error(`FLUX 3 submit failed (${submitRes.status}): ${detail}`);
+  }
+
+  const submitJson = (await submitRes.json()) as {
+    taskId?: string;
+    status?: string;
+    errorCode?: string;
+    errorMessage?: string;
+    failedReason?: unknown;
+    results?: Array<{ url?: string; fileUrl?: string }> | null;
+    msg?: string;
+  };
+
+  const taskId = submitJson.taskId || '';
+  const initialStatus = (submitJson.status || '').toUpperCase();
+
+  if (initialStatus === 'FAILED' || submitJson.errorCode) {
+    throw new Error(
+      extractRunningHubErrorMessage(
+        submitJson,
+        submitJson.errorMessage || `FLUX 3 failed (${submitJson.errorCode || 'FAILED'})`
+      )
+    );
+  }
+
+  const immediateUrl =
+    submitJson.results?.[0]?.url || submitJson.results?.[0]?.fileUrl;
+  if (initialStatus === 'SUCCESS' && immediateUrl) {
+    return { taskId, imageUrl: immediateUrl };
+  }
+
+  if (!taskId) {
+    throw new Error(
+      extractRunningHubErrorMessage(submitJson, 'FLUX 3 did not return taskId')
+    );
+  }
+
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+
+    const queryRes = await fetch(`${baseUrl}/openapi/v2/query`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ taskId }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!queryRes.ok) continue;
+
+    const queryJson = (await queryRes.json()) as {
+      status?: string;
+      errorCode?: string;
+      errorMessage?: string;
+      failedReason?: unknown;
+      results?: Array<{ url?: string; fileUrl?: string }> | null;
+      msg?: string;
+    };
+
+    const status = (queryJson.status || '').toUpperCase();
+    if (status === 'FAILED') {
+      throw new Error(
+        extractRunningHubErrorMessage(
+          queryJson,
+          queryJson.errorMessage || 'FLUX 3 execution failed'
+        )
+      );
+    }
+
+    if (status === 'SUCCESS') {
+      const url = queryJson.results?.[0]?.url || queryJson.results?.[0]?.fileUrl;
+      if (!url) {
+        throw new Error(
+          extractRunningHubErrorMessage(queryJson, 'FLUX 3 completed without output URL')
+        );
+      }
+      return { taskId, imageUrl: url };
+    }
+  }
+
+  throw new Error('انتهت مهلة التوليد (120 ثانية) — تم استرداد النقاط');
+}

@@ -196,7 +196,7 @@ function createDefaultNodeData(type: CustomNodeType): AppNode['data'] {
         label: 'Image Generator',
         provider: 'mock',
         aspectRatio: '16:9',
-        model: 'Flux',
+        model: 'Flux 3',
         workflowId: '',
         outputUrl: null,
         status: 'idle',

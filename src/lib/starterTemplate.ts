@@ -32,7 +32,7 @@ export const INITIAL_NODES: AppNode[] = [
       label: 'Image Generator',
       provider: 'runninghub',
       aspectRatio: '16:9',
-      model: 'Flux',
+      model: 'Flux 3',
       outputUrl: null,
       status: 'idle',
       progress: 0,

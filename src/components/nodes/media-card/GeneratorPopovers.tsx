@@ -35,17 +35,6 @@ export interface EngineDefinition {
 
 export const GENERATOR_ENGINES: EngineDefinition[] = [
   {
-    value: 'Nano Banana',
-    label: 'Nano Banana',
-    section: 'pinned',
-    badge: 'Img2Img',
-    description:
-      'تعديل وتوليد معماري من صورة لصورة بدقة عالية وسرعة ممتازة.',
-    resolutions: '1K-4K',
-    eta: '~10s',
-    icon: 'zap',
-  },
-  {
     value: 'Nano Banana Pro',
     label: 'Nano Banana Pro',
     section: 'pinned',
@@ -57,15 +46,27 @@ export const GENERATOR_ENGINES: EngineDefinition[] = [
     icon: 'sparkles',
   },
   {
-    value: 'Flux',
-    label: 'Flux',
+    value: 'Flux 3',
+    label: 'Flux 3',
     section: 'pinned',
-    badge: 'Fast',
+    badge: 'Standard',
     description:
-      'توليد معماري سريع وعالي الجودة للواجهات واللقطات الداخلية والخامات الطبيعية.',
+      'توليد وتعديل معماري عالي الجودة بالصور المرجعية أو بالنص فقط مع دقة ممتازة في الكتل والخامات.',
     resolutions: '1K-4K',
     eta: '~12s',
     icon: 'cpu',
+  },
+  {
+    value: 'Flux 3 Klein',
+    label: 'Flux 3 Klein',
+    section: 'pinned',
+    badge: 'Fast • 2 pts',
+    description:
+      'سريع واقتصادي للمسودات الأولية واختبار الأفكار المعمارية بالنص أو بصورة مرجعية.',
+    resolutions: '1K-4K',
+    eta: '~6s',
+    creditCost: 2,
+    icon: 'zap',
   },
 ];
 

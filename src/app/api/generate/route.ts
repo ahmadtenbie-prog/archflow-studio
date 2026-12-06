@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   generateWithRunningHub,
+  runFlux3V2,
   runNanoBananaProV2,
   runNanoBananaV2,
   runRunningHubAiAppV2,
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as GenerateRequestBody;
     const prompt = body.prompt?.trim() ?? '';
     const aspectRatio = body.aspectRatio?.trim() || 'auto';
-    const model = body.model?.trim() || 'Flux';
+    const model = body.model?.trim() || 'Flux 3';
     const engineId = body.engineId?.trim();
 
     let refImageUrl: string | undefined;
@@ -211,6 +212,8 @@ export async function POST(request: Request) {
 
     const isNanoBanana = !activeEngine && model === 'Nano Banana';
     const isNanoBananaPro = !activeEngine && model === 'Nano Banana Pro';
+    const isFlux3 = !activeEngine && (model === 'Flux 3' || model === 'Flux');
+    const isFlux3Klein = !activeEngine && model === 'Flux 3 Klein';
 
     if (activeEngine?.endpoint_url?.trim()) {
       const effectivePrompt = prompt || activeEngine.default_prompt?.trim() || '';
@@ -251,11 +254,21 @@ export async function POST(request: Request) {
       }
     }
 
+    if ((isFlux3 || isFlux3Klein) && !prompt) {
+      return NextResponse.json(
+        { ok: false, error: `يرجى كتابة برومبت نصي لتشغيل محرك ${model}` },
+        { status: 400 }
+      );
+    }
+
     const workflowId =
       body.workflowId?.trim() ||
       process.env.RUNNINGHUB_GENERATE_WORKFLOW_ID?.trim();
 
-    if (!rhKey || (!activeEngine && !isNanoBanana && !isNanoBananaPro && !workflowId)) {
+    if (
+      !rhKey ||
+      (!activeEngine && !isNanoBanana && !isNanoBananaPro && !isFlux3 && !isFlux3Klein && !workflowId)
+    ) {
       return NextResponse.json(
         {
           ok: false,
@@ -267,6 +280,8 @@ export async function POST(request: Request) {
 
     const creditCost = activeEngine
       ? activeEngine.credit_cost
+      : isFlux3Klein
+      ? 2
       : IMAGE_GENERATE_CREDITS;
     const idempotencyKey =
       body.idempotencyKey?.trim() ||
@@ -366,6 +381,16 @@ export async function POST(request: Request) {
       });
     } else if (isNanoBananaPro) {
       rhResult = await runNanoBananaProV2({
+        prompt,
+        resolution: body.resolution,
+        aspectRatio,
+        imageUrls: validatedImageUrls,
+        apiKey: rhKey,
+        baseUrl: rhBaseUrl,
+      });
+    } else if (isFlux3 || isFlux3Klein) {
+      rhResult = await runFlux3V2({
+        variant: isFlux3Klein ? 'flux3-klein' : 'flux3',
         prompt,
         resolution: body.resolution,
         aspectRatio,
