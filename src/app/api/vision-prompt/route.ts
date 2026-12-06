@@ -13,13 +13,14 @@ import {
   reserve_credits,
 } from '@/lib/ai/billingGuard';
 
-export const maxDuration = 45;
+export const maxDuration = 60;
 
 const MAX_DATA_URL_LENGTH = 7_000_000;
 const DEFAULT_DAILY_LIMIT = Number(process.env.VISION_PROMPT_DAILY_LIMIT ?? 15) || 15;
 const DEFAULT_CREDIT_COST = Math.max(0, Number(process.env.VISION_PROMPT_CREDIT_COST ?? 0) || 0);
 const DEFAULT_VISION_MODEL =
   process.env.RUNNINGHUB_VISION_MODEL?.trim() || 'openai/gpt-6-luna-saver';
+const FALLBACK_VISION_MODEL = 'google/gemini-3.7-flash';
 
 // In-memory fallback counter when Supabase usage table is not yet migrated
 const memoryDailyUsage = new Map<string, number>();
@@ -190,6 +191,197 @@ async function checkAndIncrementDailyUsage(
   };
 }
 
+type VisionMessageContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+type VisionChatMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: VisionMessageContentPart[] };
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content.trim();
+  }
+  if (Array.isArray(content)) {
+    const parts: string[] = [];
+    for (const part of content) {
+      if (typeof part === 'string') {
+        if (part.trim()) parts.push(part.trim());
+      } else if (part && typeof part === 'object') {
+        const record = part as Record<string, unknown>;
+        if (typeof record.text === 'string' && record.text.trim()) {
+          parts.push(record.text.trim());
+        } else if (typeof record.content === 'string' && record.content.trim()) {
+          parts.push(record.content.trim());
+        }
+      }
+    }
+    return parts.join('\n').trim();
+  }
+  return '';
+}
+
+function extractChatCompletionText(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return '';
+  const root = payload as Record<string, unknown>;
+  const nestedData =
+    root.data && typeof root.data === 'object'
+      ? (root.data as Record<string, unknown>)
+      : null;
+
+  const choiceLists = [root.choices, nestedData?.choices];
+  for (const list of choiceLists) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const first = list[0] as Record<string, unknown> | undefined;
+    if (!first || typeof first !== 'object') continue;
+    const message =
+      first.message && typeof first.message === 'object'
+        ? (first.message as Record<string, unknown>)
+        : null;
+
+    const fromMessage = extractMessageText(message?.content);
+    if (fromMessage) return fromMessage;
+
+    const fromChoiceText = extractMessageText(first.text);
+    if (fromChoiceText) return fromChoiceText;
+  }
+
+  return '';
+}
+
+function extractRunningHubError(payload: unknown, rawText: string): string {
+  if (payload && typeof payload === 'object') {
+    const root = payload as Record<string, unknown>;
+    const errObj =
+      root.error && typeof root.error === 'object'
+        ? (root.error as Record<string, unknown>)
+        : null;
+    const nestedData =
+      root.data && typeof root.data === 'object'
+        ? (root.data as Record<string, unknown>)
+        : null;
+
+    const candidates = [
+      errObj?.message,
+      typeof root.error === 'string' ? root.error : null,
+      root.msg,
+      root.message,
+      nestedData?.msg,
+      nestedData?.message,
+    ];
+    for (const c of candidates) {
+      if (typeof c === 'string' && c.trim()) {
+        return c.trim();
+      }
+    }
+  }
+  return rawText.trim().slice(0, 400);
+}
+
+async function callRunningHubVision(params: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  messages: VisionChatMessage[];
+}): Promise<
+  | { ok: true; status: number; text: string; model: string; endpoint: string }
+  | { ok: false; status: number; error: string; model: string; endpoint: string }
+> {
+  const endpoints = [
+    `${params.baseUrl}/openapi/v1/chat/completions`,
+    `${params.baseUrl}/v1/chat/completions`,
+  ];
+
+  let lastStatus = 502;
+  let lastError = 'Unknown RunningHub LLM error';
+  let lastEndpoint = endpoints[0];
+
+  for (let i = 0; i < endpoints.length; i++) {
+    const endpoint = endpoints[i];
+    lastEndpoint = endpoint;
+
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: params.model,
+          messages: params.messages,
+          max_tokens: 2048,
+          temperature: 0.5,
+        }),
+        signal: AbortSignal.timeout(35000),
+      });
+    } catch (err) {
+      lastStatus = 504;
+      lastError =
+        err instanceof Error ? err.message : 'Network error calling RunningHub LLM';
+      break;
+    }
+
+    const rawText = await res.text().catch(() => '');
+    let parsed: unknown = null;
+    try {
+      parsed = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsed = null;
+    }
+
+    if (res.status === 404 && i < endpoints.length - 1) {
+      // Automatically fall back from /openapi/v1/chat/completions to /v1/chat/completions
+      lastStatus = 404;
+      lastError = extractRunningHubError(parsed, rawText) || '404 Not Found';
+      continue;
+    }
+
+    if (!res.ok) {
+      const detail = extractRunningHubError(parsed, rawText) || res.statusText;
+      return {
+        ok: false,
+        status: res.status,
+        error: `RunningHub LLM (${params.model}) HTTP ${res.status}: ${detail}`,
+        model: params.model,
+        endpoint,
+      };
+    }
+
+    const content = extractChatCompletionText(parsed);
+    if (content) {
+      return {
+        ok: true,
+        status: res.status,
+        text: content,
+        model: params.model,
+        endpoint,
+      };
+    }
+
+    const detail =
+      extractRunningHubError(parsed, rawText) ||
+      `Empty content in response (${rawText.slice(0, 300) || 'no body'})`;
+    return {
+      ok: false,
+      status: res.status,
+      error: `RunningHub LLM (${params.model}) HTTP ${res.status}: ${detail}`,
+      model: params.model,
+      endpoint,
+    };
+  }
+
+  return {
+    ok: false,
+    status: lastStatus,
+    error: `RunningHub LLM (${params.model}) HTTP ${lastStatus}: ${lastError}`,
+    model: params.model,
+    endpoint: lastEndpoint,
+  };
+}
+
 export async function POST(request: Request) {
   let jobId: string | null = null;
 
@@ -309,44 +501,63 @@ export async function POST(request: Request) {
       userContentParts.push({ type: 'image_url', image_url: { url } });
     });
 
-    const rhRes = await fetch(`${baseUrl}/openapi/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+    const messages: VisionChatMessage[] = [
+      { role: 'system', content: VISION_ARCHITECT_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: userContentParts,
       },
-      body: JSON.stringify({
-        model: visionModel,
-        messages: [
-          { role: 'system', content: VISION_ARCHITECT_SYSTEM_PROMPT },
-          {
-            role: 'user',
-            content: userContentParts,
-          },
-        ],
-        max_tokens: 380,
-        temperature: 0.5,
-      }),
-      signal: AbortSignal.timeout(30000),
-    });
+    ];
 
-    if (!rhRes.ok) {
-      const errText = await rhRes.text().catch(() => '');
-      throw new Error(
-        `Vision LLM error (${rhRes.status}): ${errText.slice(0, 180) || rhRes.statusText}`
+    const modelsToTry =
+      visionModel === FALLBACK_VISION_MODEL
+        ? [visionModel]
+        : [visionModel, FALLBACK_VISION_MODEL];
+
+    let successResult: { text: string; model: string } | null = null;
+    const failures: Array<{ model: string; status: number; error: string }> = [];
+
+    for (const candidateModel of modelsToTry) {
+      const attempt = await callRunningHubVision({
+        baseUrl,
+        apiKey,
+        model: candidateModel,
+        messages,
+      });
+
+      if (attempt.ok) {
+        successResult = { text: attempt.text, model: attempt.model };
+        break;
+      }
+
+      failures.push({
+        model: attempt.model,
+        status: attempt.status,
+        error: attempt.error,
+      });
+    }
+
+    if (!successResult) {
+      const lastFailure = failures[failures.length - 1];
+      const combinedError = failures.map((f) => f.error).join(' | ');
+      if (jobId) {
+        await refund_credits({ jobId, error: combinedError }).catch(() => {});
+      }
+      const upstreamStatus = lastFailure?.status ?? 502;
+      const responseStatus =
+        upstreamStatus >= 400 && upstreamStatus < 600 ? upstreamStatus : 502;
+      return NextResponse.json(
+        {
+          ok: false,
+          status: upstreamStatus,
+          error: combinedError || 'RunningHub LLM request failed',
+          refunded: Boolean(jobId),
+        },
+        { status: responseStatus }
       );
     }
 
-    const rhJson = (await rhRes.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-
-    const rawContent = rhJson.choices?.[0]?.message?.content?.trim();
-    if (!rawContent) {
-      throw new Error('لم يُرجع النموذج نص برومبت صالح');
-    }
-
-    const cleanPrompt = rawContent
+    const cleanPrompt = successResult.text
       .replace(/^["'`]+|["'`]+$/g, '')
       .replace(/^Prompt:\s*/i, '')
       .trim();
@@ -358,6 +569,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       prompt: cleanPrompt,
+      model: successResult.model,
       creditsUsed: creditCost,
       remainingToday: usage.remaining,
     });
