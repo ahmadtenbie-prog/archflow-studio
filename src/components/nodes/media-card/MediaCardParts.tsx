@@ -13,8 +13,6 @@ import {
 } from 'lucide-react';
 import type { NodeStatus } from '@/types/workflow';
 
-export const MEDIA_PLACEHOLDER_SRC = '/images/node-placeholder-arch.png';
-
 export const GLASS_PILL =
   'nodrag nowheel inline-flex items-center gap-1.5 h-8 rounded-full bg-white/15 backdrop-blur-md border border-white/10 text-white text-xs px-3 transition-colors hover:bg-white/25 focus-within:ring-1 focus-within:ring-white/40';
 

@@ -26,19 +26,7 @@ export interface MagnificSpacesParams {
   seedLocked?: boolean;
 }
 
-export type GeneratorModel =
-  | 'Auto'
-  | 'Google Nano Banana 2.1'
-  | 'Google Nano Banana Pro'
-  | 'Magnific One'
-  | 'GPT 2.6'
-  | 'Seedream 5.5'
-  | 'Nano Banana 2.1'
-  | 'Flux Dev'
-  | 'Flux Pro'
-  | 'Flux Schnell'
-  | 'Seedream 3.0'
-  | 'Nano Banana';
+export type GeneratorModel = 'Nano Banana' | 'Flux' | (string & {});
 
 export type UpscaleScale = '2x' | '4x';
 

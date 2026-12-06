@@ -186,6 +186,13 @@ export async function generateWithRunningHub(
     process.env.RUNNINGHUB_IMAGE_NODE_ID?.trim() ||
     '10';
 
+  const normalizedModel =
+    params.model === 'Nano Banana'
+      ? params.refImageUrl
+        ? 'nano-banana-2.1/image-to-image'
+        : 'nano-banana-2.1'
+      : params.model || 'Flux';
+
   const nodeInfoList: { nodeId: string; fieldName: string; fieldValue: string }[] = [
     {
       nodeId: promptNodeId,
@@ -200,7 +207,7 @@ export async function generateWithRunningHub(
     {
       nodeId: '4',
       fieldName: 'model',
-      fieldValue: params.model || 'Flux Pro',
+      fieldValue: normalizedModel,
     },
   ];
 

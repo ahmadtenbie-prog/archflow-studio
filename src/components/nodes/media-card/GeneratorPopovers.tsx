@@ -27,7 +27,7 @@ export interface EngineDefinition {
   description: string;
   resolutions: string;
   eta: string;
-  previewImage: string;
+  previewImage?: string;
   creditCost?: number;
   defaultPrompt?: string;
   icon: 'auto' | 'sparkles' | 'cpu' | 'wand' | 'zap' | 'layers';
@@ -35,98 +35,26 @@ export interface EngineDefinition {
 
 export const GENERATOR_ENGINES: EngineDefinition[] = [
   {
-    value: 'Auto',
-    label: 'Auto',
+    value: 'Nano Banana',
+    label: 'Nano Banana',
     section: 'pinned',
-    badge: 'Smart',
+    badge: 'Img2Img',
     description:
-      'يختار تلقائياً أفضل محرك معماري حسب البرومبت والصور المرجعية المرفقة.',
-    resolutions: '2K-4K',
-    eta: '~12s',
-    previewImage: '/renders/villa-upscaled.jpg',
-    icon: 'auto',
-  },
-  {
-    value: 'Google Nano Banana 2.1',
-    label: 'Google Nano Banana 2.1',
-    section: 'pinned',
-    badge: 'Fast',
-    description:
-      'توليد سريع وعالي الدقة للكتل المعمارية مع التزام ممتاز بالنسب والمنظور.',
+      'متوافق مع التحويل من صورة لصورة (nano-banana-2.1/image-to-image) والتوليد النصي بدقة عالية.',
     resolutions: '1K-4K',
-    eta: '~8s',
-    previewImage: '/renders/villa-base.jpg',
+    eta: '~10s',
     icon: 'zap',
   },
   {
-    value: 'Google Nano Banana Pro',
-    label: 'Google Nano Banana Pro',
+    value: 'Flux',
+    label: 'Flux',
     section: 'pinned',
-    badge: 'Pro',
+    badge: 'Fast',
     description:
-      'دقة فائقة في الخامات الطبيعية والإضاءة النهارية والانعكاسات الزجاجية.',
-    resolutions: '2K-4K',
-    eta: '~15s',
-    previewImage: '/renders/daylight-interior.jpg',
+      'توليد معماري سريع وعالي الجودة للواجهات واللقطات الداخلية والخامات الطبيعية.',
+    resolutions: '1K-4K',
+    eta: '~12s',
     icon: 'sparkles',
-  },
-  {
-    value: 'Magnific One',
-    label: 'Magnific One',
-    section: 'featured',
-    badge: 'Detail',
-    description:
-      'إخراج فوتوريالستك غني بالتفاصيل الدقيقة للواجهات واللاندسكيب.',
-    resolutions: '2K-4K',
-    eta: '~18s',
-    previewImage: '/renders/materials-facade.jpg',
-    icon: 'wand',
-  },
-  {
-    value: 'GPT 2.6',
-    label: 'GPT 2.6',
-    section: 'featured',
-    badge: 'Semantic',
-    description:
-      'فهم عميق للتعليمات المركبة بالعربية والإنجليزية وتوزيع العناصر بدقة.',
-    resolutions: '1K-4K',
-    eta: '~14s',
-    previewImage: '/renders/daylight-interior.jpg',
-    icon: 'cpu',
-  },
-  {
-    value: 'Seedream 5.5',
-    label: 'Seedream 5.5',
-    section: 'featured',
-    badge: 'Artistic',
-    description:
-      'مثالي للقطات الغلاف والجو الدرامي وإضاءة الغروب والتكوين السينمائي.',
-    resolutions: '2K-4K',
-    eta: '~16s',
-    previewImage: '/renders/villa-upscaled.jpg',
-    icon: 'layers',
-  },
-  {
-    value: 'Flux Pro',
-    label: 'Flux Pro',
-    section: 'featured',
-    description:
-      'توازن قوي بين الواقعية المعمارية ودقة الخطوط الهندسية.',
-    resolutions: '1K-4K',
-    eta: '~15s',
-    previewImage: '/renders/materials-facade.jpg',
-    icon: 'cpu',
-  },
-  {
-    value: 'Flux Dev',
-    label: 'Flux Dev',
-    section: 'featured',
-    description:
-      'ممتاز لتجارب السكتش إلى رندر والتحكم في الكتلة المرجعية.',
-    resolutions: '1K-2K',
-    eta: '~11s',
-    previewImage: '/renders/villa-base.jpg',
-    icon: 'wand',
   },
 ];
 
@@ -190,11 +118,7 @@ export function EnginePickerPopover({
         d.description || 'محرك معالجة وتوليد معماري سحابي جاهز للتشغيل.',
       resolutions: '2K-4K',
       eta: '~15s',
-      previewImage:
-        d.preview_image_url ||
-        (d.category === 'relight'
-          ? '/renders/materials-facade.jpg'
-          : '/renders/villa-upscaled.jpg'),
+      previewImage: d.preview_image_url || undefined,
       creditCost: d.credit_cost,
       defaultPrompt: d.default_prompt ?? undefined,
       icon: d.category === 'relight' ? 'sparkles' : 'wand',
@@ -298,14 +222,27 @@ export function EnginePickerPopover({
 
       {/* Connected Side Preview Card (w-[280px]) */}
       <div className="hidden sm:flex flex-col w-[280px] rounded-2xl bg-[#202026] border border-[#2E2E36] shadow-2xl p-3 space-y-2.5 text-zinc-100">
-        <div className="h-32 w-full rounded-xl overflow-hidden border border-white/10 bg-[#141418]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previewEngine.previewImage}
-            alt={previewEngine.label}
-            className="w-full h-full object-cover"
-          />
-        </div>
+        {previewEngine.previewImage ? (
+          <div className="h-32 w-full rounded-xl overflow-hidden border border-white/10 bg-[#141418]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewEngine.previewImage}
+              alt={previewEngine.label}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        ) : (
+          <div
+            className="h-24 w-full rounded-xl border border-white/10 bg-[#141418] flex items-center justify-center"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle, rgba(255,255,255,0.08) 1px, transparent 1px)',
+              backgroundSize: '14px 14px',
+            }}
+          >
+            <EngineIcon kind={previewEngine.icon} />
+          </div>
+        )}
         <div className="space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <EngineIcon kind={previewEngine.icon} />

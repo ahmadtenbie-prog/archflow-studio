@@ -24,31 +24,7 @@ export interface ServerAiEngine extends PublicAiEngine {
   created_at?: string;
 }
 
-export const FALLBACK_DAY_TO_NIGHT_ID = 'seed-day-to-night-1961082835123814402';
-
-export const FALLBACK_SERVER_ENGINES: ServerAiEngine[] = [
-  {
-    id: FALLBACK_DAY_TO_NIGHT_ID,
-    name: 'إضاءة ليلية معمارية (Day to Night)',
-    description:
-      'تحويل المشاهد النهارية للعمارة واللاندسكيب إلى لقطة ليلية مع إبراز الإضاءة والحفاظ على الكتلة والتفاصيل',
-    category: 'relight',
-    app_id: '1961082835123814402',
-    image_node_id: '1',
-    prompt_node_id: '5',
-    style_node_id: null,
-    credit_cost: 7,
-    preview_image_url: '/renders/materials-facade.jpg',
-    default_prompt:
-      'Architectural night lighting transformation, warm interior glow, subtle landscape uplighting, preserve building massing and facade geometry, photorealistic dusk sky',
-    source_url: 'https://www.runninghub.ai/ai-detail/1961082835123814402',
-    cost_usd: 0.07,
-    sort_order: 100,
-    show_on_home: true,
-    is_active: true,
-    is_pinned: true,
-  },
-];
+export const FALLBACK_SERVER_ENGINES: ServerAiEngine[] = [];
 
 export function toPublicEngine(engine: ServerAiEngine): PublicAiEngine {
   return {

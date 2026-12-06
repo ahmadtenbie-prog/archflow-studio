@@ -14,7 +14,6 @@ import {
   GLASS_BADGE,
   GlassSelect,
   GLASS_PILL,
-  MEDIA_PLACEHOLDER_SRC,
   MediaNodeTitle,
   MediaNodeToolbar,
   POPOVER_INPUT,
@@ -144,12 +143,28 @@ export function ImageUpscalerNode({ id, data, selected }: NodeProps<ImageUpscale
             openLightbox();
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={displayImage || MEDIA_PLACEHOLDER_SRC}
-            alt={data.outputUrl ? 'Upscaled architectural render' : displayImage ? 'Source image' : ''}
-            className={`absolute inset-0 w-full h-full object-cover ${data.outputUrl ? 'cursor-zoom-in' : displayImage ? '' : 'opacity-70'}`}
-          />
+          {displayImage ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={displayImage}
+              alt={data.outputUrl ? 'Upscaled architectural render' : 'Source image'}
+              className={`absolute inset-0 w-full h-full object-cover ${data.outputUrl ? 'cursor-zoom-in' : ''}`}
+            />
+          ) : (
+            <div
+              className="absolute inset-0 bg-[#151519] flex flex-col items-center justify-center pb-20 text-zinc-500 select-none"
+              style={{
+                backgroundImage:
+                  'radial-gradient(circle, rgba(255,255,255,0.08) 1px, transparent 1px)',
+                backgroundSize: '18px 18px',
+              }}
+            >
+              <ImageIcon className="w-7 h-7 opacity-40 mb-2" />
+              <span className="text-[11px] font-medium text-zinc-400" dir="rtl">
+                وصّل صورة أو ارفعها لرفع الدقة
+              </span>
+            </div>
+          )}
 
           {running && (
             <div className="absolute inset-0 bg-black/30 flex items-center justify-center" aria-hidden="true">

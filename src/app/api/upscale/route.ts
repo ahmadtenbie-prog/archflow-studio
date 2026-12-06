@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { ExecutionProvider, UpscaleScale } from '@/types/workflow';
-import {
-  getMockUpscaledImage,
-  runRunningHubWorkflow,
-} from '@/lib/server/providers';
+import { runRunningHubWorkflow } from '@/lib/server/providers';
 import { getCreditCostForAction } from '@/lib/ai/billingGuard';
 
 export const maxDuration = 120;
@@ -30,7 +27,7 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as UpscaleRequestBody;
     const imageUrl = body.imageUrl?.trim() ?? '';
-    const requestedProvider: ExecutionProvider = body.provider ?? 'mock';
+    const requestedProvider: ExecutionProvider = body.provider ?? 'runninghub';
     const scale: UpscaleScale = body.scale ?? '4x';
     const creativity = typeof body.creativity === 'number' ? body.creativity : 45;
 
@@ -39,7 +36,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           provider: requestedProvider,
-          error: 'An input image URL is required for upscaling',
+          error: 'يرجى إرفاق صورة أولاً لرفع دقتها',
         },
         { status: 400 }
       );
@@ -48,8 +45,8 @@ export async function POST(request: Request) {
     const falKey =
       request.headers.get('x-fal-key')?.trim() || process.env.FAL_KEY?.trim();
     const rhKey =
-      request.headers.get('x-runninghub-key')?.trim() ||
-      process.env.RUNNINGHUB_API_KEY?.trim();
+      process.env.RUNNINGHUB_API_KEY?.trim() ||
+      request.headers.get('x-runninghub-key')?.trim();
     const rhBaseUrl =
       request.headers.get('x-runninghub-base-url')?.trim() ||
       process.env.RUNNINGHUB_BASE_URL?.trim();
@@ -59,23 +56,14 @@ export async function POST(request: Request) {
       (requestedProvider === 'fal' && !falKey) ||
       (requestedProvider === 'runninghub' && !rhKey)
     ) {
-      await new Promise((r) => setTimeout(r, 1100));
-      const missingKey =
-        requestedProvider === 'fal'
-          ? 'FAL_KEY'
-          : requestedProvider === 'runninghub'
-          ? 'RUNNINGHUB_API_KEY'
-          : null;
-
-      return NextResponse.json({
-        ok: true,
-        mode: 'mock',
-        provider: 'mock',
-        fallbackReason: missingKey
-          ? `${missingKey} not configured — fell back to Mock Mode`
-          : undefined,
-        imageUrl: getMockUpscaledImage(imageUrl),
-      });
+      return NextResponse.json(
+        {
+          ok: false,
+          provider: requestedProvider,
+          error: 'يرجى تفعيل مفتاح مزوّد رفع الدقة على الخادم أولاً',
+        },
+        { status: 503 }
+      );
     }
 
     if (!/^https?:\/\//i.test(imageUrl) && !imageUrl.startsWith('data:image/')) {

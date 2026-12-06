@@ -152,13 +152,26 @@ export function TemplatesModal({
                   key={tpl.id}
                   className="group rounded-xl bg-[var(--af-surface-2)] border border-[var(--af-border)] hover:border-[var(--af-accent)]/60 overflow-hidden transition-all flex flex-col"
                 >
-                  <div className="relative aspect-video bg-black/20 overflow-hidden">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={tpl.thumbnail}
-                      alt={tpl.title}
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
+                  <div className="relative aspect-video bg-[var(--af-surface)] overflow-hidden">
+                    {tpl.thumbnail ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={tpl.thumbnail}
+                        alt={tpl.title}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full flex items-center justify-center"
+                        style={{
+                          backgroundImage:
+                            'radial-gradient(circle, rgba(161,161,170,0.22) 1px, transparent 1px)',
+                          backgroundSize: '14px 14px',
+                        }}
+                      >
+                        <Layers className="w-6 h-6 text-[var(--af-text-subtle)] opacity-50" />
+                      </div>
+                    )}
                     <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-semibold text-zinc-200">
                       {tpl.category}
                     </span>

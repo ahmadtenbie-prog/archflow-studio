@@ -139,7 +139,7 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as GenerateRequestBody;
     const prompt = body.prompt?.trim() ?? '';
     const aspectRatio = body.aspectRatio?.trim() || '16:9';
-    const model = body.model?.trim() || 'Flux Pro';
+    const model = body.model?.trim() || 'Flux';
     const engineId = body.engineId?.trim();
 
     let refImageUrl: string | undefined;

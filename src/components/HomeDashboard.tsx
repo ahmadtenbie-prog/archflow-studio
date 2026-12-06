@@ -62,30 +62,26 @@ const SMART_MODES: {
 
 const TEMPLATE_DISPLAY: Record<
   string,
-  { title: string; subtitle: string; thumbnail: string; cost: string }
+  { title: string; subtitle: string; cost: string }
 > = {
   'modern-villa-4k': {
     title: 'فيلا خارجية 4K',
     subtitle: 'إظهار خارجي واقعي متكامل مع مقارنة قبل وبعد.',
-    thumbnail: '/renders/villa-upscaled.jpg',
     cost: 'تبدأ من 7 نقاط',
   },
   'daylight-interior-refine': {
     title: 'تصميم داخلي نهاري',
     subtitle: 'تحسين الإضاءة الطبيعية وتوزيع الخامات الداخلية.',
-    thumbnail: '/renders/daylight-interior.jpg',
     cost: 'تبدأ من 7 نقاط',
   },
   'sketch-to-render-flow': {
     title: 'سكتش إلى رندر',
     subtitle: 'تحويل الكتلة الأولية إلى منظور معماري واقعي.',
-    thumbnail: '/renders/villa-base.jpg',
     cost: 'تبدأ من 7 نقاط',
   },
   'multi-style-list-study': {
     title: 'مقارنة 4 بدائل خامات',
     subtitle: 'اختبار أربعة اتجاهات سريعة لمواد الإكساء والواجهات.',
-    thumbnail: '/renders/materials-facade.jpg',
     cost: 'تبدأ من 7 نقاط',
   },
 };
@@ -269,7 +265,7 @@ export function HomeDashboard() {
     loadTemplate({
       ...tpl,
       title: meta?.title ?? tpl.title,
-      thumbnail: meta?.thumbnail ?? tpl.thumbnail,
+      thumbnail: tpl.thumbnail,
     });
     setView('canvas');
   };
@@ -339,7 +335,7 @@ export function HomeDashboard() {
         title: item.title,
         subtitle: item.description,
         category: 'Exterior',
-        thumbnail: '/renders/villa-upscaled.jpg',
+        thumbnail: '',
         nodes: item.nodes,
         edges: item.edges ?? [],
       });
@@ -1014,12 +1010,27 @@ export function HomeDashboard() {
                             className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
                           >
                             <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={meta?.thumbnail ?? tpl.thumbnail}
-                                alt={meta?.title ?? tpl.title}
-                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                              />
+                              {tpl.thumbnail ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={tpl.thumbnail}
+                                  alt={meta?.title ?? tpl.title}
+                                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                                />
+                              ) : (
+                                <div
+                                  className="w-full h-full flex items-center justify-center"
+                                  style={{
+                                    backgroundImage:
+                                      'radial-gradient(circle, rgba(161,161,170,0.28) 1px, transparent 1px)',
+                                    backgroundSize: '14px 14px',
+                                  }}
+                                >
+                                  <div className="px-2.5 py-1 rounded border border-dashed border-[#D4D4D8] dark:border-[#3A3A42] text-[10px] font-mono text-[#71717A] dark:text-[#828995]">
+                                    {tpl.nodes.length} عقد
+                                  </div>
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex flex-col flex-1 justify-between p-4 gap-3 w-full">
@@ -1083,10 +1094,6 @@ export function HomeDashboard() {
                         const remainingCount = Math.floor(
                           Math.max(0, availableCredits) / Math.max(1, eng.credit_cost)
                         );
-                        const fallbackThumb =
-                          eng.category === 'relight'
-                            ? '/renders/materials-facade.jpg'
-                            : '/renders/villa-upscaled.jpg';
 
                         return (
                           <button
@@ -1096,12 +1103,25 @@ export function HomeDashboard() {
                             className="group text-right flex flex-col bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#F97316]/60 rounded-lg overflow-hidden transition-colors h-full cursor-pointer"
                           >
                             <div className="aspect-[16/10] w-full bg-[#EEEEF0] dark:bg-[#1C1C22] overflow-hidden relative">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={eng.preview_image_url || fallbackThumb}
-                                alt={eng.name}
-                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                              />
+                              {eng.preview_image_url ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={eng.preview_image_url}
+                                  alt={eng.name}
+                                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                                />
+                              ) : (
+                                <div
+                                  className="w-full h-full flex items-center justify-center"
+                                  style={{
+                                    backgroundImage:
+                                      'radial-gradient(circle, rgba(161,161,170,0.28) 1px, transparent 1px)',
+                                    backgroundSize: '14px 14px',
+                                  }}
+                                >
+                                  <Sparkles className="w-6 h-6 text-[#F97316]/60" />
+                                </div>
+                              )}
                               <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-medium text-emerald-300 border border-white/15">
                                 يكفي لـ ~{remainingCount} صورة
                               </span>

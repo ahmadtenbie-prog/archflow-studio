@@ -27,7 +27,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
     title: 'Modern Villa — Draft to 4K',
     subtitle: 'Full exterior concept chain with 4x upscale & Before/After compare',
     category: 'Exterior',
-    thumbnail: '/renders/villa-upscaled.jpg',
+    thumbnail: '',
     nodes: INITIAL_NODES,
     edges: INITIAL_EDGES,
   },
@@ -36,7 +36,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
     title: 'Daylight Interior Refinement',
     subtitle: 'Text Prompt → AI Prompt Enhancer → Image Generator → Upscaler',
     category: 'Interior',
-    thumbnail: '/renders/daylight-interior.jpg',
+    thumbnail: '',
     nodes: [
       {
         id: 't-int-1',
@@ -54,7 +54,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 460, y: 120 },
         data: {
           label: 'Prompt Enhancer',
-          provider: 'mock',
+          provider: 'openrouter',
           model: 'openai/gpt-4o-mini',
           enhancedText: '',
           status: 'idle',
@@ -69,13 +69,13 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 920, y: 120 },
         data: {
           label: 'Image Generator',
-          provider: 'mock',
+          provider: 'runninghub',
           aspectRatio: '16:9',
-          model: 'Flux Pro',
+          model: 'Flux',
           outputUrl: null,
           status: 'idle',
           progress: 0,
-          creditCost: 2,
+          creditCost: 7,
           errorMessage: null,
         },
       },
@@ -85,7 +85,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 1380, y: 120 },
         data: {
           label: 'Image Upscaler',
-          provider: 'mock',
+          provider: 'runninghub',
           scale: '4x',
           creativity: 40,
           outputUrl: null,
@@ -131,7 +131,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
     title: 'Sketch to Render Showcase',
     subtitle: 'Reference massing upload + architectural prompt into Before/After compare',
     category: 'Sketch-to-Render',
-    thumbnail: '/renders/villa-base.jpg',
+    thumbnail: '',
     nodes: [
       {
         id: 't-sk-1',
@@ -139,10 +139,8 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 0, y: 40 },
         data: {
           label: 'Sketch / Massing',
-          imageUrl: '/renders/villa-base.jpg',
-          fileName: 'massing-sketch.jpg',
-          dimensions: '1536×864',
-          fileSizeLabel: 'Reference',
+          imageUrl: null,
+          fileName: null,
         },
       },
       {
@@ -161,13 +159,13 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 460, y: 120 },
         data: {
           label: 'Image Generator',
-          provider: 'mock',
+          provider: 'runninghub',
           aspectRatio: '16:9',
-          model: 'Flux Dev',
+          model: 'Nano Banana',
           outputUrl: null,
           status: 'idle',
           progress: 0,
-          creditCost: 2,
+          creditCost: 7,
           errorMessage: null,
         },
       },
@@ -224,7 +222,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
     title: 'Multi-Style List Study',
     subtitle: 'Use List Node to switch & test 4 architectural material directions rapidly',
     category: 'Batch Study',
-    thumbnail: '/renders/villa-upscaled.jpg',
+    thumbnail: '',
     nodes: [
       {
         id: 't-ls-1',
@@ -247,13 +245,13 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 460, y: 120 },
         data: {
           label: 'Image Generator',
-          provider: 'mock',
+          provider: 'runninghub',
           aspectRatio: '16:9',
-          model: 'Flux Pro',
+          model: 'Flux',
           outputUrl: null,
           status: 'idle',
           progress: 0,
-          creditCost: 2,
+          creditCost: 7,
           errorMessage: null,
         },
       },
@@ -263,7 +261,7 @@ export const SPACE_TEMPLATES: SpaceTemplate[] = [
         position: { x: 920, y: 120 },
         data: {
           label: 'Image Upscaler',
-          provider: 'mock',
+          provider: 'runninghub',
           scale: '4x',
           creativity: 45,
           outputUrl: null,

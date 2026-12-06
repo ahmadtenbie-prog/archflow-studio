@@ -27,38 +27,10 @@ export function mapAspectRatioToFalSize(aspectRatio: AspectRatio): string {
 }
 
 export function mapModelToFalEndpoint(model: string, hasReferenceImage: boolean): string {
-  if (hasReferenceImage) {
-    return 'fal-ai/flux/dev/image-to-image';
+  if (model === 'Nano Banana') {
+    return hasReferenceImage ? 'fal-ai/flux/dev/image-to-image' : 'fal-ai/flux/schnell';
   }
-  switch (model) {
-    case 'Flux Pro':
-      return 'fal-ai/flux-pro/v1.1';
-    case 'Nano Banana':
-      return 'fal-ai/flux/schnell';
-    case 'Flux Dev':
-    default:
-      return 'fal-ai/flux/dev';
-  }
-}
-
-export function getMockPromptEnhancement(prompt: string): string {
-  return `${prompt.trim()} — enhanced with volumetric golden-hour rim lighting, 24mm tilt-shift architectural lens, f/8, V-Ray physical sun & sky, 8K PBR material fidelity.`;
-}
-
-export function getMockGeneratedImage(prompt: string): string {
-  const lower = prompt.toLowerCase();
-  const isInterior =
-    lower.includes('interior') ||
-    lower.includes('living') ||
-    lower.includes('travertine') ||
-    lower.includes('oak');
-  return isInterior ? '/renders/daylight-interior.jpg' : '/renders/villa-base.jpg';
-}
-
-export function getMockUpscaledImage(inputUrl: string): string {
-  return inputUrl === '/renders/daylight-interior.jpg'
-    ? '/renders/daylight-interior.jpg'
-    : '/renders/villa-upscaled.jpg';
+  return hasReferenceImage ? 'fal-ai/flux/dev/image-to-image' : 'fal-ai/flux-pro/v1.1';
 }
 
 const ALLOWED_RUNNINGHUB_HOSTS = new Set([
