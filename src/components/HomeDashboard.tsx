@@ -28,12 +28,14 @@ import {
 } from '@/lib/ai/homeLayout';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
+import Link from 'next/link';
 import { LightboxModal } from './LightboxModal';
 import { InstructorPanel } from './InstructorPanel';
 import { StudentAuthModal } from './StudentAuthModal';
 import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
 import { RedeemCodeModal } from './RedeemCodeModal';
+import { CreditBalancePopover } from './CreditBalancePopover';
 import type { AppNode, GeneratorModel } from '@/types/workflow';
 
 type SharedBoardItem = ReturnType<typeof useWorkflowStore.getState>['sharedItems'][number];
@@ -545,21 +547,14 @@ export function HomeDashboard() {
             </nav>
           </div>
 
-          {/* Left Side (RTL End): Credit Capsule + Theme Toggle + Account Menu */}
+          {/* Left Side (RTL End): Credit Balance Popover (logged-in only) + Theme Toggle + Account Menu */}
           <div className="flex items-center gap-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D]">
-              <span className="font-mono text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] tabular-nums">
-                {availableCredits} نقطة
-              </span>
-              <span className="w-px h-3 bg-[#D4D4D8] dark:bg-[#3A3A42]" />
-              <button
-                type="button"
-                onClick={() => setRedeemOpen(true)}
-                className="text-[12px] font-medium text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] transition-colors cursor-pointer"
-              >
-                + شحن
-              </button>
-            </div>
+            {authUser && (
+              <CreditBalancePopover
+                onOpenTopUp={() => setRedeemOpen(true)}
+                fallbackCredits={availableCredits}
+              />
+            )}
 
             <button
               type="button"
@@ -605,17 +600,27 @@ export function HomeDashboard() {
                     </div>
 
                     {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          setApiSettingsOpen(true);
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] cursor-pointer"
-                      >
-                        <Plug className="w-3.5 h-3.5" />
-                        <span>إعدادات API</span>
-                      </button>
+                      <>
+                        <Link
+                          href="/admin"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[#F97316] font-semibold hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22]"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          <span>لوحة الإدارة (/admin)</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            setApiSettingsOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-[#F4F4F5] hover:bg-[#EEEEF0] dark:hover:bg-[#1C1C22] cursor-pointer"
+                        >
+                          <Plug className="w-3.5 h-3.5" />
+                          <span>إعدادات API</span>
+                        </button>
+                      </>
                     )}
 
                     <button
@@ -633,14 +638,13 @@ export function HomeDashboard() {
                 )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => setAuthOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFFFF] dark:bg-[#1B1B1F] border border-[#E4E4E7] dark:border-[#28282D] hover:border-[#D4D4D8] dark:hover:border-[#3A3A42] text-[12px] font-medium text-[#111113] dark:text-[#F4F4F5] transition-colors cursor-pointer"
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[12px] font-bold transition-colors shadow-md shadow-orange-500/20"
               >
-                <LogIn className="w-3.5 h-3.5 text-[#F97316]" />
+                <LogIn className="w-3.5 h-3.5" />
                 <span>تسجيل الدخول</span>
-              </button>
+              </Link>
             )}
           </div>
         </div>
@@ -648,6 +652,30 @@ export function HomeDashboard() {
 
       {/* MAIN CONTENT */}
       <main className="flex-1 w-full max-w-[1520px] mx-auto px-6 lg:px-10 py-8 flex flex-col gap-10">
+        {!authUser && tab === 'home' && (
+          <section
+            aria-label="الشفافية والتجربة المجانية"
+            className="w-full max-w-4xl mx-auto rounded-3xl bg-gradient-to-br from-[#F97316]/12 via-[#FFFFFF] to-[#FFFFFF] dark:from-[#F97316]/15 dark:via-[#1B1B1F] dark:to-[#1B1B1F] border border-[#F97316]/30 p-6 sm:p-8 flex flex-col items-center text-center gap-4 shadow-xl"
+          >
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F97316]/15 border border-[#F97316]/30 text-[11px] font-bold text-[#F97316]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>ArchFlow Studio • شفافية كاملة للطلاب والمعماريين</span>
+            </div>
+            <h2 className="text-lg sm:text-2xl font-bold leading-relaxed text-[#111113] dark:text-[#F4F4F5] max-w-2xl">
+              لا نبيعك اشتراكاً مفتوحاً وهمياً يُبطئ عملك في الخفاء — رصيدك ملكك للأبد وبشفافية كاملة لتكلفة كل لقطة
+            </h2>
+            <p className="text-xs sm:text-sm text-[#52525B] dark:text-[#A1A1AA] max-w-xl">
+              جرّب محركات الإظهار المعماري الحديثة (Flux 3 Klein و Flux 3 و Nano Banana Pro 4K) مع أداة استخراج البرومبت المجانية دون أي قيود شهرية.
+            </p>
+            <Link
+              href="/login"
+              className="mt-1 inline-flex items-center justify-center gap-2 px-7 py-3 rounded-2xl bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-sm font-extrabold shadow-lg shadow-orange-500/25 transition-all"
+            >
+              <span>سجّل دخولك واحصل على 20 كريديت مجانية الآن ←</span>
+            </Link>
+          </section>
+        )}
+
         {isAdmin && tab === 'instructor' ? (
           <InstructorPanel onOpenShare={() => setShareOpen(true)} />
         ) : (() => {

@@ -21,6 +21,12 @@ import {
   refund_credits,
   reserve_credits,
 } from '@/lib/ai/billingGuard';
+import { loadEconomyConfig } from '@/lib/server/creditEconomy';
+import {
+  calculateGenerationCredits,
+  getResolutionMultiplier,
+  resolveEngineSlug,
+} from '@/lib/credits/economy';
 
 export const maxDuration = 120;
 
@@ -121,11 +127,23 @@ function sanitizeSeed(value: unknown): number | undefined {
 }
 
 export async function GET() {
-  return NextResponse.json({ ok: true, credits: IMAGE_GENERATE_CREDITS });
+  const { multipliers, engines } = await loadEconomyConfig();
+  const flux3 = engines.find((e) => e.slug === 'flux-3');
+  return NextResponse.json({
+    ok: true,
+    credits: flux3?.credit_cost ?? 4,
+    multipliers,
+    engines,
+  });
 }
 
 export async function POST(request: Request) {
   let jobId: string | null = null;
+  let deductedUserId: string | null = null;
+  let deductedCredits = 0;
+  let deductedEngineSlug = 'flux-3';
+  let deductedModelName = 'Flux 3';
+  let usedUnifiedRpc = false;
 
   try {
     const supabase = await createClient();
@@ -278,35 +296,93 @@ export async function POST(request: Request) {
       );
     }
 
-    const creditCost = activeEngine
-      ? activeEngine.credit_cost
-      : isFlux3Klein
-      ? 2
-      : IMAGE_GENERATE_CREDITS;
-    const idempotencyKey =
-      body.idempotencyKey?.trim() ||
-      `generate:${user.id}:${crypto.randomUUID()}`;
+    const { engines: economyEngines, multipliers } = await loadEconomyConfig();
+    const resolvedSlug = resolveEngineSlug(
+      activeEngine ? activeEngine.name : model,
+      engineId
+    );
+    const economyEngine = economyEngines.find((e) => e.slug === resolvedSlug);
 
-    try {
-      jobId = await reserve_credits({
-        userId: user.id,
-        credits: creditCost,
-        provider: 'runninghub',
-        model: activeEngine ? activeEngine.name : model,
-        idempotencyKey,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'تعذر حجز الرصيد';
-      if (msg === 'INSUFFICIENT_CREDITS') {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} نقاط)`,
-          },
-          { status: 402 }
-        );
+    const baseCredits = activeEngine
+      ? activeEngine.credit_cost
+      : economyEngine
+      ? economyEngine.credit_cost
+      : isFlux3Klein
+      ? 1
+      : isNanoBananaPro || isNanoBanana
+      ? 12
+      : 4;
+
+    const effectiveResolution = ['1K', '2K', '4K'].includes(
+      (body.resolution ?? '').toUpperCase()
+    )
+      ? (body.resolution ?? '1K').toUpperCase()
+      : '1K';
+    const resMult = getResolutionMultiplier(effectiveResolution, multipliers);
+    const creditCost = calculateGenerationCredits({
+      baseCredits,
+      batchCount: 1,
+      resolution: effectiveResolution,
+      multipliers,
+    });
+    const apiCostUsd = Number(
+      ((economyEngine?.api_cost_usd ?? 0.037) * resMult).toFixed(4)
+    );
+
+    deductedUserId = user.id;
+    deductedCredits = creditCost;
+    deductedEngineSlug = resolvedSlug;
+    deductedModelName = activeEngine ? activeEngine.name : model;
+
+    let remainingCreditsAfterDeduct: number | null = null;
+    const { data: newBalanceData, error: deductErr } = await admin.rpc(
+      'deduct_credits_for_generation',
+      {
+        p_user_id: user.id,
+        p_engine_slug: resolvedSlug,
+        p_credits_cost: creditCost,
+        p_api_cost_usd: apiCostUsd,
+        p_desc: `توليد صورة (${deductedModelName} • ${effectiveResolution})`,
       }
-      return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+    );
+
+    if (!deductErr && typeof newBalanceData === 'number') {
+      usedUnifiedRpc = true;
+      remainingCreditsAfterDeduct = newBalanceData;
+    } else if (deductErr?.message?.includes('INSUFFICIENT_CREDITS')) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} كريديت)`,
+        },
+        { status: 402 }
+      );
+    } else {
+      // Fallback to legacy reserve_credits_atomic if credit_system.sql is not yet applied
+      const idempotencyKey =
+        body.idempotencyKey?.trim() ||
+        `generate:${user.id}:${crypto.randomUUID()}`;
+      try {
+        jobId = await reserve_credits({
+          userId: user.id,
+          credits: creditCost || IMAGE_GENERATE_CREDITS,
+          provider: 'runninghub',
+          model: deductedModelName,
+          idempotencyKey,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'تعذر حجز الرصيد';
+        if (msg === 'INSUFFICIENT_CREDITS') {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} كريديت)`,
+            },
+            { status: 402 }
+          );
+        }
+        return NextResponse.json({ ok: false, error: msg }, { status: 500 });
+      }
     }
 
     let rhResult: { taskId: string; imageUrl: string };
@@ -420,34 +496,55 @@ export async function POST(request: Request) {
       });
     }
 
-    await commit_credits({ jobId, outputUrl: rhResult.imageUrl });
+    if (jobId) {
+      await commit_credits({ jobId, outputUrl: rhResult.imageUrl });
+    }
 
-    const { data: wallet } = await admin
-      .from('wallets')
-      .select('available_credits')
-      .eq('user_id', user.id)
-      .single();
+    let remainingCredits = remainingCreditsAfterDeduct ?? 0;
+    if (remainingCreditsAfterDeduct == null) {
+      const { data: wallet } = await admin
+        .from('wallets')
+        .select('available_credits')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      remainingCredits = wallet?.available_credits ?? 0;
+    }
 
     return NextResponse.json({
       ok: true,
       mode: 'live',
       provider: 'runninghub',
       imageUrl: rhResult.imageUrl,
-      remainingCredits: wallet?.available_credits ?? 0,
+      remainingCredits,
       creditsUsed: creditCost,
       jobId,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'فشل توليد الصورة';
-    if (jobId) {
+    let refunded = false;
+    if (usedUnifiedRpc && deductedUserId && deductedCredits > 0) {
+      try {
+        const admin = createAdminClient();
+        await admin.rpc('refund_failed_generation', {
+          p_user_id: deductedUserId,
+          p_engine_slug: deductedEngineSlug,
+          p_credits_cost: deductedCredits,
+          p_desc: `استرداد تلقائي لفشل التوليد (${deductedModelName}): ${msg.slice(0, 120)}`,
+        });
+        refunded = true;
+      } catch {
+        // ignore refund error
+      }
+    } else if (jobId) {
       await refund_credits({ jobId, error: msg }).catch(() => {});
+      refunded = true;
     }
     return NextResponse.json(
       {
         ok: false,
         provider: 'runninghub',
         error: msg,
-        refunded: Boolean(jobId),
+        refunded,
       },
       { status: 500 }
     );

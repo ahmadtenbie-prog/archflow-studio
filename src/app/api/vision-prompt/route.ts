@@ -143,6 +143,33 @@ async function checkAndIncrementDailyUsage(
 
   try {
     const admin = createAdminClient();
+    const { data: profile, error: profErr } = await admin
+      .from('profiles')
+      .select('daily_prompt_uses, last_prompt_reset')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (!profErr && profile && typeof profile.daily_prompt_uses === 'number') {
+      const lastReset = String(profile.last_prompt_reset ?? '');
+      const current = lastReset && lastReset < today ? 0 : profile.daily_prompt_uses;
+      if (dailyLimit > 0 && current >= dailyLimit) {
+        return { allowed: false, used: current, remaining: 0 };
+      }
+      const next = current + 1;
+      await admin
+        .from('profiles')
+        .update({
+          daily_prompt_uses: next,
+          last_prompt_reset: today,
+        })
+        .eq('id', userId);
+      return {
+        allowed: true,
+        used: next,
+        remaining: dailyLimit > 0 ? Math.max(0, dailyLimit - next) : 999,
+      };
+    }
+
     const { data, error } = await admin
       .from('vision_prompt_usage')
       .select('request_count')

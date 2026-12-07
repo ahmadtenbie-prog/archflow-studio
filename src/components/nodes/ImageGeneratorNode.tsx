@@ -26,6 +26,10 @@ import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import { useServerCreditCost } from '@/lib/useServerCreditCost';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
+import {
+  calculateGenerationCredits,
+  getBaseCreditsForModel,
+} from '@/lib/credits/economy';
 import { TypedHandle } from './TypedHandle';
 import {
   AdvancedPopover,
@@ -83,6 +87,11 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
   const refreshWallet = useAuthStore((s) => s.refreshWallet);
   const availableCredits = useAuthStore((s) => s.availableCredits);
+  const economyEngines = useAuthStore((s) => s.economyEngines);
+  const multipliers = useAuthStore((s) => s.multipliers);
+  const remainingPromptUses = useAuthStore((s) => s.remainingPromptUses);
+  const dailyPromptLimit = useAuthStore((s) => s.dailyPromptLimit);
+  const setRemainingPromptUses = useAuthStore((s) => s.setRemainingPromptUses);
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
   const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
@@ -124,9 +133,23 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const promptValue = data.prompt ?? upstreamText ?? '';
   const followsUpstream = data.prompt == null && !!upstreamText;
   const running = data.status === 'running';
-  const effectiveUnitCost = data.engineCost ?? unitCost;
-  const totalCost = effectiveUnitCost * batchCount;
-  const remainingImagesCount = Math.floor(Math.max(0, availableCredits) / Math.max(1, totalCost));
+  const baseEngineCredits =
+    data.engineCost ?? getBaseCreditsForModel(data.engineName || data.model, economyEngines);
+  const effectiveUnitCost = calculateGenerationCredits({
+    baseCredits: baseEngineCredits,
+    batchCount: 1,
+    resolution,
+    multipliers,
+  });
+  const totalCost = calculateGenerationCredits({
+    baseCredits: baseEngineCredits,
+    batchCount,
+    resolution,
+    multipliers,
+  });
+  const remainingImagesCount = Math.floor(
+    Math.max(0, availableCredits) / Math.max(1, effectiveUnitCost)
+  );
   const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
   const allImageItems = useMemo(() => {
@@ -268,6 +291,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         prompt?: string;
         error?: string;
         creditsUsed?: number;
+        remainingToday?: number;
       };
       if (!res.ok || !json.ok || !json.prompt) {
         showToast(json.error || 'تعذر توليد البرومبت من الصورة', 'error');
@@ -276,6 +300,9 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       updateNodeData(id, { prompt: json.prompt });
       setVisionOpen(false);
       setVisionInstruction('');
+      if (typeof json.remainingToday === 'number') {
+        setRemainingPromptUses(json.remainingToday, dailyPromptLimit);
+      }
       showToast('تم كتابة البرومبت المعماري بنجاح', 'success');
       if (json.creditsUsed && json.creditsUsed > 0) {
         await refreshWallet();
@@ -541,23 +568,31 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
 
             {/* Row 2: prompt + quick Vision-to-Prompt bar */}
             <div className="relative space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  dir="rtl"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (allImages.length === 0) {
-                      showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
-                      return;
-                    }
-                    setVisionOpen((v) => !v);
-                  }}
-                  className="nodrag inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-medium text-white/95 backdrop-blur-md transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-3 h-3 text-[#FB923C]" />
-                  <span>✨ اكتب البرومبت من الصورة</span>
-                </button>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    dir="rtl"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (allImages.length === 0) {
+                        showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
+                        return;
+                      }
+                      setVisionOpen((v) => !v);
+                    }}
+                    className="nodrag inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-medium text-white/95 backdrop-blur-md transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#FB923C]" />
+                    <span>✨ اكتب البرومبت من الصورة</span>
+                  </button>
+                  <span
+                    dir="rtl"
+                    className="px-2 py-0.5 rounded-full bg-black/50 border border-white/15 text-[10px] font-medium text-emerald-300"
+                  >
+                    متبقي {remainingPromptUses}/{dailyPromptLimit} محاولة مجانية اليوم
+                  </span>
+                </div>
                 {followsUpstream && (
                   <span className="text-[10px] text-white/60" dir="rtl">
                     من Prompt Enhancer
@@ -726,32 +761,32 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
 
                 <span
                   dir="rtl"
-                  className="px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[10px] font-medium text-emerald-300/95 whitespace-nowrap"
+                  className="px-2 py-0.5 rounded-full bg-black/55 border border-emerald-500/30 text-[10px] font-medium text-emerald-300 whitespace-nowrap"
                 >
-                  يكفي لـ ~{remainingImagesCount} صورة
+                  يكفي لـ {remainingImagesCount} صورة بهذا الإعداد
                 </span>
               </div>
 
-              {/* Circular Run Button with Hover Credit Tooltip */}
+              {/* Dynamic Generate Button with Live Credit Cost */}
               <div className="relative group/run shrink-0">
-                <span
-                  dir="rtl"
-                  className="pointer-events-none opacity-0 group-hover/run:opacity-100 transition-opacity absolute bottom-full right-0 mb-2 whitespace-nowrap px-2.5 py-1 rounded-full bg-black/85 border border-white/15 text-white text-[11px] font-medium shadow-xl"
-                >
-                  {totalCost} نقاط • يكفي لـ ~{remainingImagesCount} صورة
-                </span>
                 <button
                   type="button"
-                  aria-label={`توليد (${totalCost} نقاط)`}
-                  title={`${totalCost} نقاط`}
+                  dir="rtl"
+                  aria-label={`توليد (${totalCost} كريديت)`}
+                  title={`توليد (${totalCost} كريديت)`}
                   disabled={running}
                   onClick={(e) => {
                     e.stopPropagation();
                     void handleGenerate();
                   }}
-                  className="nodrag w-9 h-9 rounded-full bg-[var(--af-accent)] text-white flex items-center justify-center shadow-lg hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                  className="nodrag h-9 px-3.5 rounded-full bg-[var(--af-accent)] text-[#111214] font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-lg hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
-                  {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+                  {running ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  )}
+                  <span>توليد ({totalCost} كريديت)</span>
                 </button>
               </div>
             </div>

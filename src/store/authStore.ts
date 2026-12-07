@@ -1,10 +1,21 @@
 import { create } from 'zustand';
 import { createClient } from '@/lib/supabase/client';
+import {
+  DEFAULT_DAILY_PROMPT_LIMIT,
+  DEFAULT_ECONOMY_ENGINES,
+  DEFAULT_ECONOMY_PACKAGES,
+  DEFAULT_RESOLUTION_MULTIPLIERS,
+  type EconomyEngine,
+  type EconomyPackage,
+  type ResolutionMultipliers,
+  type TransactionRecord,
+} from '@/lib/credits/economy';
 
 export interface AuthUserSummary {
   id: string;
   email: string;
   fullName: string;
+  whatsapp?: string;
 }
 
 export interface CreditLedgerEntry {
@@ -22,11 +33,19 @@ interface AuthState {
   expiresAt: string | null;
   isAdmin: boolean;
   ledger: CreditLedgerEntry[];
+  transactions: TransactionRecord[];
+  economyEngines: EconomyEngine[];
+  packages: EconomyPackage[];
+  multipliers: ResolutionMultipliers;
+  dailyPromptUses: number;
+  dailyPromptLimit: number;
+  remainingPromptUses: number;
   isLoading: boolean;
   isInitialized: boolean;
 
   initializeAuth: () => Promise<void>;
   refreshWallet: () => Promise<void>;
+  setRemainingPromptUses: (remaining: number, limit?: number) => void;
   signOut: () => Promise<void>;
 }
 
@@ -37,6 +56,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   expiresAt: null,
   isAdmin: false,
   ledger: [],
+  transactions: [],
+  economyEngines: DEFAULT_ECONOMY_ENGINES,
+  packages: DEFAULT_ECONOMY_PACKAGES,
+  multipliers: DEFAULT_RESOLUTION_MULTIPLIERS,
+  dailyPromptUses: 0,
+  dailyPromptLimit: DEFAULT_DAILY_PROMPT_LIMIT,
+  remainingPromptUses: DEFAULT_DAILY_PROMPT_LIMIT,
   isLoading: false,
   isInitialized: false,
 
@@ -57,6 +83,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           expiresAt: null,
           isAdmin: false,
           ledger: [],
+          transactions: [],
           isInitialized: true,
           isLoading: false,
         });
@@ -71,6 +98,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             (user.user_metadata?.full_name as string | undefined) ??
             user.email?.split('@')[0] ??
             'Student',
+          whatsapp: (user.user_metadata?.whatsapp as string | undefined) ?? '',
         },
       });
 
@@ -93,6 +121,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             expiresAt: null,
             isAdmin: false,
             ledger: [],
+            transactions: [],
           });
         }
         return;
@@ -105,8 +134,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         expires_at?: string | null;
         is_admin?: boolean;
         ledger?: CreditLedgerEntry[];
+        transactions?: TransactionRecord[];
+        engines?: EconomyEngine[];
+        packages?: EconomyPackage[];
+        multipliers?: ResolutionMultipliers;
+        daily_prompt_uses?: number;
+        daily_prompt_limit?: number;
+        remaining_prompt_uses?: number;
       };
       if (json.ok) {
+        const limit = json.daily_prompt_limit ?? DEFAULT_DAILY_PROMPT_LIMIT;
+        const used = json.daily_prompt_uses ?? 0;
         set({
           user: json.user ?? get().user,
           availableCredits: json.available_credits ?? 0,
@@ -114,11 +152,39 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           expiresAt: json.expires_at ?? null,
           isAdmin: Boolean(json.is_admin),
           ledger: Array.isArray(json.ledger) ? json.ledger : [],
+          transactions: Array.isArray(json.transactions) ? json.transactions : [],
+          economyEngines:
+            Array.isArray(json.engines) && json.engines.length > 0
+              ? json.engines
+              : get().economyEngines,
+          packages:
+            Array.isArray(json.packages) && json.packages.length > 0
+              ? json.packages
+              : get().packages,
+          multipliers: json.multipliers ?? get().multipliers,
+          dailyPromptUses: used,
+          dailyPromptLimit: limit,
+          remainingPromptUses:
+            typeof json.remaining_prompt_uses === 'number'
+              ? json.remaining_prompt_uses
+              : Math.max(0, limit - used),
         });
       }
     } catch {
       // ignore network error
     }
+  },
+
+  setRemainingPromptUses: (remaining, limit) => {
+    set((state) => {
+      const effectiveLimit = limit ?? state.dailyPromptLimit;
+      const safeRemaining = Math.max(0, Math.min(effectiveLimit, remaining));
+      return {
+        dailyPromptLimit: effectiveLimit,
+        remainingPromptUses: safeRemaining,
+        dailyPromptUses: Math.max(0, effectiveLimit - safeRemaining),
+      };
+    });
   },
 
   signOut: async () => {
@@ -135,6 +201,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       expiresAt: null,
       isAdmin: false,
       ledger: [],
+      transactions: [],
+      dailyPromptUses: 0,
+      remainingPromptUses: DEFAULT_DAILY_PROMPT_LIMIT,
     });
   },
 }));

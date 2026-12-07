@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
+import { CreditBalancePopover } from './CreditBalancePopover';
 
 interface TopNavBarProps {
   onOpenGroupModal: () => void;
@@ -215,38 +216,38 @@ export function TopNavBar({
               </button>
 
               {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onOpenApiSettings();
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer"
-                >
-                  <Plug className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>إعدادات API</span>
-                </button>
+                <>
+                  <a
+                    href="/admin"
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>لوحة الإدارة (/admin)</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onOpenApiSettings();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] cursor-pointer"
+                  >
+                    <Plug className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>إعدادات API</span>
+                  </button>
+                </>
               )}
             </div>
           )}
         </div>
       </div>
 
-      {/* Left (RTL End): Compact Credits Capsule + Theme Toggle + Run All */}
+      {/* Left (RTL End): Interactive Credit Balance Popover + Theme Toggle + Run All */}
       <div className="flex items-center gap-2">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs">
-          <span className="font-mono font-medium text-[var(--af-text)] tabular-nums">
-            {displayCredits} نقطة
-          </span>
-          <span className="w-px h-3 bg-[var(--af-border-strong)]" />
-          <button
-            type="button"
-            onClick={onOpenRedeem}
-            className="font-medium text-[var(--af-accent)] hover:underline cursor-pointer"
-          >
-            + شحن
-          </button>
-        </div>
+        <CreditBalancePopover
+          onOpenTopUp={onOpenRedeem}
+          fallbackCredits={displayCredits}
+        />
 
         <button
           type="button"
