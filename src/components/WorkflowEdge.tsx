@@ -37,8 +37,8 @@ export function WorkflowEdge({
 
   const activeStroke =
     isHovered || selected
-      ? 'var(--af-accent)'
-      : (style.stroke as string) ?? '#3b82f6';
+      ? '#38BDF8'
+      : (style.stroke as string) ?? '#475569';
 
   return (
     <g
@@ -60,10 +60,10 @@ export function WorkflowEdge({
         style={{
           ...style,
           stroke: activeStroke,
-          strokeWidth: isHovered || selected ? 3 : 2,
+          strokeWidth: isHovered || selected ? 2.75 : 2,
           filter:
             isHovered || selected
-              ? 'drop-shadow(0 0 6px rgba(249, 115, 22, 0.45))'
+              ? 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.5))'
               : undefined,
         }}
       />

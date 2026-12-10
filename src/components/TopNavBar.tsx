@@ -74,7 +74,7 @@ export function TopNavBar({
   return (
     <header
       dir="rtl"
-      className="h-13 shrink-0 border-b border-[var(--af-border)] bg-[var(--af-surface-header)] backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors font-sans"
+      className="h-13 shrink-0 border-b border-[#262E3B] bg-[#151A22]/85 backdrop-blur-md px-4 flex items-center justify-between gap-3 z-30 transition-colors font-sans text-[#F1F5F9]"
     >
       {/* Right (RTL Start): Home + ArchFlow Logo + Project Title + Small Saved Dot */}
       <div className="flex items-center gap-2.5 min-w-0">
@@ -83,21 +83,21 @@ export function TopNavBar({
           onClick={() => setView('home')}
           title="العودة للرئيسية"
           aria-label="العودة للرئيسية"
-          className="p-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-accent)] transition-colors cursor-pointer shrink-0"
+          className="p-1.5 rounded-lg bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-[#94A3B8] hover:text-[#38BDF8] transition-colors cursor-pointer shrink-0"
         >
           <Home className="w-4 h-4" />
         </button>
 
         <div className="hidden sm:flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-[#F97316] text-[#111214] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-[#38BDF8] text-[#0D1015] flex items-center justify-center shadow-md shadow-sky-500/20">
             <Layers className="w-3.5 h-3.5 stroke-[2.5]" />
           </div>
-          <span className="text-xs font-bold tracking-tight text-[var(--af-text)]">
-            ArchFlow
+          <span className="text-xs font-bold tracking-tight text-[#F1F5F9]">
+            ArchFlow Studio
           </span>
         </div>
 
-        <span className="hidden sm:block w-px h-4 bg-[var(--af-border)] shrink-0" />
+        <span className="hidden sm:block w-px h-4 bg-[#262E3B] shrink-0" />
 
         <div className="flex items-center gap-2 min-w-0">
           <input
@@ -106,14 +106,14 @@ export function TopNavBar({
             value={projectTitle}
             onChange={(e) => setProjectTitle(e.target.value)}
             aria-label="اسم المشروع"
-            className="w-36 sm:w-52 bg-transparent text-xs font-semibold text-[var(--af-text)] font-sans focus:outline-none focus:bg-[var(--af-surface-2)] px-2 py-1 rounded-md truncate"
+            className="w-36 sm:w-52 bg-transparent text-xs font-semibold text-[#F1F5F9] font-sans focus:outline-none focus:bg-[#0F141C] focus:border focus:border-[#38BDF8]/50 px-2 py-1 rounded-md truncate"
           />
           <span
             title={saveStatus === 'saving' ? 'جاري الحفظ...' : 'تم الحفظ'}
             className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
               saveStatus === 'saving'
                 ? 'bg-amber-400 animate-pulse'
-                : 'bg-emerald-500'
+                : 'bg-[#10B981]'
             }`}
           />
         </div>
@@ -124,9 +124,9 @@ export function TopNavBar({
         <button
           type="button"
           onClick={onOpenTemplates}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-xs font-medium text-[#F1F5F9] transition-colors cursor-pointer"
         >
-          <LayoutTemplate className="w-3.5 h-3.5 text-[var(--af-accent)]" />
+          <LayoutTemplate className="w-3.5 h-3.5 text-[#38BDF8]" />
           <span>القوالب</span>
         </button>
 
@@ -134,9 +134,9 @@ export function TopNavBar({
           type="button"
           onClick={onAutoLayout}
           title="ترتيب العُقد تلقائياً"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-xs font-medium text-[var(--af-text)] transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-xs font-medium text-[#F1F5F9] transition-colors cursor-pointer"
         >
-          <LayoutGrid className="w-3.5 h-3.5 text-[var(--af-text-muted)]" />
+          <LayoutGrid className="w-3.5 h-3.5 text-[#94A3B8]" />
           <span className="hidden md:inline">ترتيب تلقائي</span>
         </button>
 
@@ -244,7 +244,7 @@ export function TopNavBar({
           type="button"
           onClick={toggleTheme}
           aria-label="تبديل الوضع الليلي والنهاري"
-          className="p-1.5 rounded-lg bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] text-[var(--af-text-muted)] hover:text-[var(--af-accent)] transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-[#94A3B8] hover:text-[#38BDF8] transition-colors cursor-pointer"
         >
           {theme === 'dark' ? (
             <Sun className="w-4 h-4" />
@@ -259,8 +259,8 @@ export function TopNavBar({
           onClick={runAll}
           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
             isRunningAll
-              ? 'bg-[#F97316]/30 text-[#F97316] cursor-not-allowed'
-              : 'bg-[#F97316] hover:bg-[#FB923C] text-[#111214] shadow-md shadow-orange-500/20'
+              ? 'bg-[#38BDF8]/25 text-[#38BDF8] cursor-not-allowed'
+              : 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] shadow-md shadow-sky-500/20'
           }`}
         >
           {isRunningAll ? (

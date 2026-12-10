@@ -8,61 +8,64 @@
 }
 
 :root {
-  --af-canvas-bg: #f4f4f5;
+  --af-canvas-bg: #f1f5f9;
   --af-surface: #ffffff;
-  --af-surface-2: #f4f4f5;
-  --af-surface-header: #fafafa;
-  --af-surface-elevated: #ffffff;
-  --af-border: #e4e4e7;
-  --af-border-strong: #d4d4d8;
-  --af-text: #18181b;
-  --af-text-muted: #52525b;
-  --af-text-subtle: #71717a;
-  --af-dot-color: #d4d4d8;
-  --af-minimap-mask: rgba(244, 244, 245, 0.72);
-  --af-accent: #ea580c;
-  --af-accent-hover: #c2410c;
+  --af-surface-2: #f8fafc;
+  --af-surface-header: rgba(255, 255, 255, 0.88);
+  --af-surface-elevated: #f1f5f9;
+  --af-border: #e2e8f0;
+  --af-border-strong: #cbd5e1;
+  --af-text: #0f172a;
+  --af-text-muted: #475569;
+  --af-text-subtle: #64748b;
+  --af-dot-color: #cbd5e1;
+  --af-minimap-mask: rgba(241, 245, 249, 0.78);
+  --af-accent: #0284c7;
+  --af-accent-hover: #0369a1;
   --af-accent-contrast: #ffffff;
+  --af-success: #10b981;
   --af-sticky-bg: #fef08a;
   --af-sticky-border: #facc15;
   --af-sticky-text: #422006;
   --af-node-bg: #ffffff;
-  --af-node-chrome: #fafafa;
-  --af-upscale-accent: #3b82f6;
+  --af-node-chrome: #f8fafc;
+  --af-upscale-accent: #38bdf8;
 }
 
+/* Architectural Slate Design System */
 :root.dark {
-  --af-canvas-bg: #0f0f11;
-  --af-surface: #18181b;
-  --af-surface-2: #0f0f11;
-  --af-surface-header: rgba(24, 24, 27, 0.92);
-  --af-surface-elevated: #27272a;
-  --af-border: #27272a;
-  --af-border-strong: #3f3f46;
-  --af-text: #f4f4f5;
-  --af-text-muted: #a1a1aa;
-  --af-text-subtle: #71717a;
-  --af-dot-color: #27272a;
-  --af-minimap-mask: rgba(15, 15, 17, 0.72);
-  --af-accent: #f97316;
-  --af-accent-hover: #fb923c;
-  --af-accent-contrast: #09090b;
+  --af-canvas-bg: #0d1015;
+  --af-surface: #151a22;
+  --af-surface-2: #0f141c;
+  --af-surface-header: rgba(21, 26, 34, 0.85);
+  --af-surface-elevated: #1c2330;
+  --af-border: #262e3b;
+  --af-border-strong: #334155;
+  --af-text: #f1f5f9;
+  --af-text-muted: #94a3b8;
+  --af-text-subtle: #64748b;
+  --af-dot-color: #1e2633;
+  --af-minimap-mask: rgba(13, 16, 21, 0.78);
+  --af-accent: #38bdf8;
+  --af-accent-hover: #7dd3fc;
+  --af-accent-contrast: #0d1015;
+  --af-success: #10b981;
   --af-sticky-bg: rgba(252, 211, 77, 0.95);
   --af-sticky-border: rgba(251, 191, 36, 0.85);
-  --af-sticky-text: #18181b;
-  --af-node-bg: #141416;
-  --af-node-chrome: #1b1b1f;
-  --af-upscale-accent: #3b82f6;
+  --af-sticky-text: #0f172a;
+  --af-node-bg: #151a22;
+  --af-node-chrome: #11161e;
+  --af-upscale-accent: #38bdf8;
 }
 
 html,
 body {
   background-color: var(--af-canvas-bg);
   color: var(--af-text);
-  font-family: var(--font-montserrat), var(--font-cairo), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-ibm-arabic), system-ui, -apple-system, sans-serif;
 }
 
-/* React Flow Theme Overrides */
+/* React Flow — Architectural Slate Overrides */
 .react-flow__pane {
   cursor: grab;
 }
@@ -76,43 +79,44 @@ body {
 }
 
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke: var(--af-accent) !important;
-  stroke-width: 3px !important;
-  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.55));
+  stroke: #38bdf8 !important;
+  stroke-width: 2.75px !important;
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.5));
 }
 
 .react-flow__connection-path {
-  stroke: var(--af-accent) !important;
+  stroke: #38bdf8 !important;
   stroke-width: 2.5px !important;
 }
 
 .react-flow__minimap {
-  background-color: var(--af-surface) !important;
-  border: 1px solid var(--af-border) !important;
-  border-radius: 10px !important;
+  background-color: #151a22 !important;
+  border: 1px solid #262e3b !important;
+  border-radius: 12px !important;
   overflow: hidden;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 .react-flow__controls {
-  background-color: var(--af-surface) !important;
-  border: 1px solid var(--af-border) !important;
-  border-radius: 10px !important;
+  background-color: #151a22 !important;
+  border: 1px solid #262e3b !important;
+  border-radius: 12px !important;
   overflow: hidden;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 .react-flow__controls-button {
-  background-color: var(--af-surface) !important;
-  border-bottom: 1px solid var(--af-border) !important;
-  fill: var(--af-text-muted) !important;
-  color: var(--af-text-muted) !important;
+  background-color: #151a22 !important;
+  border-bottom: 1px solid #262e3b !important;
+  fill: #94a3b8 !important;
+  color: #94a3b8 !important;
+  transition: background-color 150ms ease, color 150ms ease, fill 150ms ease;
 }
 
 .react-flow__controls-button:hover {
-  background-color: var(--af-surface-2) !important;
-  fill: var(--af-accent) !important;
-  color: var(--af-accent) !important;
+  background-color: #1c2330 !important;
+  fill: #38bdf8 !important;
+  color: #38bdf8 !important;
 }
 
 .react-flow__handle {
@@ -120,10 +124,11 @@ body {
 }
 
 .react-flow__handle:hover {
-  transform: scale(1.25);
+  transform: scale(1.22);
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25) !important;
 }
 
-/* Custom sleek scrollbars inside node textareas */
+/* Custom sleek scrollbars */
 .arch-scroll::-webkit-scrollbar {
   width: 5px;
   height: 5px;

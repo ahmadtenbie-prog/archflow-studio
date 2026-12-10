@@ -33,8 +33,6 @@ import {
 import { TypedHandle } from './TypedHandle';
 import {
   AdvancedPopover,
-  GLASS_BADGE,
-  GLASS_PILL,
   MediaNodeTitle,
   MediaNodeToolbar,
   POPOVER_INPUT,
@@ -296,7 +294,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
           userInstruction: visionInstruction.trim(),
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         prompt?: string;
         error?: string;
@@ -350,7 +348,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         workflowId: data.workflowId?.trim() || apiSettings.runninghubDefaultWorkflowId.trim() || undefined,
       }),
     });
-    const json = (await res.json()) as {
+    const json = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       imageUrl?: string;
       creditsUsed?: number;
@@ -435,7 +433,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   };
 
   return (
-    <div className="relative w-[480px] max-w-[560px]" dir="ltr">
+    <div className="relative w-[520px] max-w-[560px]" dir="ltr">
       {selected && (
         <MediaNodeToolbar
           running={running}
@@ -474,250 +472,306 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       )}
 
       <MediaNodeTitle
-        icon={<Cpu className="w-3.5 h-3.5" />}
-        value={data.label || 'Image Generator'}
+        icon={<Cpu className="w-3.5 h-3.5 text-[#38BDF8]" />}
+        value={data.label || 'توليد صورة معمارية'}
         onChange={(label) => updateNodeData(id, { label })}
       />
 
       <div
-        className={`relative w-full rounded-2xl border-2 bg-[var(--af-node-bg)] shadow-2xl transition-colors ${
-          selected ? 'border-[var(--af-accent)]' : 'border-[var(--af-border)]'
+        className={`relative w-full rounded-xl border bg-[#151A22] shadow-[0_16px_42px_rgba(0,0,0,0.5)] transition-colors ${
+          selected ? 'border-[#38BDF8] ring-1 ring-[#38BDF8]/30' : 'border-[#262E3B]'
         }`}
       >
-        <div
-          className="relative w-full overflow-hidden rounded-[14px]"
-          style={{ aspectRatio: `${ratioW} / ${ratioH}`, minHeight: 340 }}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            openLightbox();
-          }}
-        >
-          {data.outputUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={data.outputUrl}
-              alt="Generated architectural render"
-              className="absolute inset-0 w-full h-full object-cover cursor-zoom-in"
-            />
-          ) : (
-            <div
-              className="absolute inset-0 bg-[#151519] flex flex-col items-center justify-center pb-24 text-zinc-500 select-none"
-              style={{
-                backgroundImage:
-                  'radial-gradient(circle, rgba(255,255,255,0.08) 1px, transparent 1px)',
-                backgroundSize: '18px 18px',
-              }}
-            >
-              <ImageIcon className="w-7 h-7 opacity-40 mb-2" />
-              <span className="text-[11px] font-medium text-zinc-400" dir="rtl">
-                أضف برومبت أو صورة مرجعية واضغط توليد
+        <div className="w-full overflow-hidden rounded-[11px]">
+          {/* Compact Node Header Bar */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#11161E] border-b border-[#262E3B]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#F1F5F9] truncate">
+                <Cpu className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                <span className="truncate">{data.engineName || data.model}</span>
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-[#0D1015] border border-[#262E3B] font-mono text-[10px] text-[#94A3B8] tabular-nums shrink-0">
+                {outputDimensions(aspectRatio, resolution)}
               </span>
             </div>
-          )}
 
-          {running && (
-            <div className="absolute inset-0 bg-black/30 flex items-center justify-center" aria-hidden="true">
-              <Loader2 className="w-7 h-7 text-white animate-spin" />
-            </div>
-          )}
-
-          <div className="absolute top-3 right-3 flex items-center gap-1.5 pointer-events-none">
-            <span className={GLASS_BADGE}>{outputDimensions(aspectRatio, resolution)}</span>
-            <span className={GLASS_BADGE} role="status">
+            <span
+              dir="rtl"
+              role="status"
+              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                data.status === 'running'
+                  ? 'bg-[#38BDF8]/15 border-[#38BDF8]/40 text-[#38BDF8]'
+                  : data.status === 'completed'
+                  ? 'bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+                  : data.status === 'error'
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  : 'bg-[#0D1015] border-[#262E3B] text-[#94A3B8]'
+              }`}
+            >
               {data.status === 'running'
-                ? `Generating ${Math.round(data.progress)}%`
+                ? `جاري التوليد ${Math.round(data.progress)}%`
                 : data.status === 'completed'
-                ? 'Done'
+                ? 'مكتمل'
                 : data.status === 'error'
-                ? 'Error'
-                : 'No status'}
+                ? 'خطأ'
+                : 'جاهز'}
             </span>
           </div>
 
-          {(data.outputUrls?.length ?? 0) > 1 && (
-            <div className="absolute top-12 left-3 flex gap-1.5">
-              {data.outputUrls!.map((url, i) => (
-                <button
-                  key={url}
-                  type="button"
-                  aria-label={`عرض النسخة ${i + 1}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateNodeData(id, { outputUrl: url });
-                  }}
-                  className={`nodrag w-2 h-2 rounded-full cursor-pointer ${url === data.outputUrl ? 'bg-white' : 'bg-white/40'}`}
-                />
-              ))}
-            </div>
-          )}
-
-          <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/60 to-transparent pointer-events-none" />
-
-          <div className="absolute inset-x-0 bottom-0 p-3.5 flex flex-col gap-2.5">
-            {/* Row 1: numbered multi-image references (Image 1, Image 2...) */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-label="إضافة صورة مرجعية"
-                title="إضافة صورة مرجعية"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  fileInputRef.current?.click();
-                }}
-                className="nodrag w-11 h-11 shrink-0 rounded-lg bg-white/15 backdrop-blur-md border border-white/20 text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(e) => {
-                  void handleAddReference(e.target.files);
-                  e.target.value = '';
-                }}
+          {/* Unobstructed Live Preview Frame */}
+          <div
+            className="relative w-full bg-[#0D1015] overflow-hidden"
+            style={{ aspectRatio: `${ratioW} / ${ratioH}`, minHeight: 210, maxHeight: 300 }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              openLightbox();
+            }}
+          >
+            {data.outputUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={data.outputUrl}
+                alt="Generated architectural render"
+                className="w-full h-full object-contain bg-[#0D1015] cursor-zoom-in"
               />
-              {allImageItems.map((item) => (
-                <RefThumb
-                  key={item.key}
-                  src={item.src}
-                  alt={item.tag}
-                  badge={item.tag}
-                  linked={item.linked}
-                  onClick={() => insertImageTag(item.tag)}
-                  onRemove={() => {
-                    if (item.linked && item.edgeId) {
-                      deleteEdge(item.edgeId);
-                    } else if (typeof item.localIndex === 'number') {
-                      updateNodeData(id, {
-                        referenceImages: localRefs.filter((_, j) => j !== item.localIndex),
-                      });
-                    }
-                  }}
-                />
-              ))}
-            </div>
+            ) : (
+              <div
+                className="absolute inset-0 bg-[#0D1015] flex flex-col items-center justify-center text-[#94A3B8] select-none px-4 text-center"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle, #1E2633 1px, transparent 1px)',
+                  backgroundSize: '18px 18px',
+                }}
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#151A22] border border-[#262E3B] flex items-center justify-center mb-2.5 text-[#38BDF8]/80">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+                <span className="text-xs font-medium text-[#F1F5F9]" dir="rtl">
+                  أضف برومبت أو صورة مرجعية واضغط توليد
+                </span>
+                <span className="text-[10px] text-[#94A3B8] mt-0.5" dir="rtl">
+                  ستظهر نتيجة الرندر هنا بالحجم الكامل بدون تداخل مع عناصر التحكم
+                </span>
+              </div>
+            )}
 
-            {/* Row 2: prompt + quick Vision-to-Prompt bar */}
-            <div className="relative space-y-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 flex-wrap">
+            {running && (
+              <div
+                className="absolute inset-0 bg-[#0D1015]/70 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2"
+                aria-hidden="true"
+              >
+                <Loader2 className="w-7 h-7 text-[#38BDF8] animate-spin" />
+                <span dir="rtl" className="text-[11px] font-semibold text-[#F1F5F9]">
+                  جاري الرندر... {Math.round(data.progress)}%
+                </span>
+              </div>
+            )}
+
+            {(data.outputUrls?.length ?? 0) > 1 && (
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#151A22]/85 backdrop-blur-md border border-[#262E3B]">
+                {data.outputUrls!.map((url, i) => (
                   <button
+                    key={url}
                     type="button"
-                    dir="rtl"
+                    aria-label={`عرض النسخة ${i + 1}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (allImages.length === 0) {
-                        showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
-                        return;
-                      }
-                      setVisionOpen((v) => !v);
+                      updateNodeData(id, { outputUrl: url });
                     }}
-                    className="nodrag inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-medium text-white/95 backdrop-blur-md transition-colors cursor-pointer"
-                  >
-                    <Sparkles className="w-3 h-3 text-[#FB923C]" />
-                    <span>✨ اكتب البرومبت من الصورة</span>
-                  </button>
-                  <div className="relative group/quota inline-flex">
-                    <span
-                      dir="rtl"
-                      title="يتجدد الرصيد المجاني تلقائياً يومياً الساعة 12:00 منتصف الليل بتوقيت دمشق (Asia/Damascus)"
-                      className={`px-2 py-0.5 rounded-full bg-black/55 border text-[10px] font-medium inline-flex items-center gap-1 cursor-help ${
-                        remainingPromptUses === 0
-                          ? 'border-rose-500/40 text-rose-300'
-                          : remainingPromptUses <= 3
-                            ? 'border-amber-500/40 text-amber-300'
-                            : 'border-emerald-500/35 text-emerald-300'
-                      }`}
-                    >
-                      <span>متبقي</span>
-                      <span dir="ltr" className="font-mono font-bold tabular-nums">
-                        {remainingPromptUses}/{dailyPromptLimit}
-                      </span>
-                      <span>محاولة مجانية اليوم</span>
-                    </span>
-                    <div
-                      dir="rtl"
-                      role="tooltip"
-                      className="pointer-events-none opacity-0 group-hover/quota:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 w-56 rounded-xl bg-[#111113]/95 border border-white/15 px-2.5 py-2 text-[10px] leading-relaxed text-zinc-200 shadow-2xl z-50"
-                    >
-                      يتجدد الرصيد المجاني لمستخرج البرومبت يومياً الساعة{' '}
-                      <span dir="ltr" className="font-mono text-[#FB923C]">
-                        12:00 AM
-                      </span>{' '}
-                      بتوقيت دمشق (
-                      <span dir="ltr" className="font-mono text-zinc-400">
-                        Asia/Damascus
-                      </span>
-                      ).
-                    </div>
-                  </div>
-                </div>
-                {followsUpstream && (
-                  <span className="text-[10px] text-white/60" dir="rtl">
-                    من Prompt Enhancer
-                  </span>
-                )}
+                    className={`nodrag w-2 h-2 rounded-full cursor-pointer transition-colors ${
+                      url === data.outputUrl ? 'bg-[#38BDF8]' : 'bg-[#94A3B8]/40 hover:bg-[#94A3B8]'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Dedicated Zero-Scroll Control Panel */}
+          <div className="p-3 bg-[#151A22] border-t border-[#262E3B] flex flex-col gap-2.5">
+            {/* Row 1: Multi-Image References + Vision Prompt Extractor + Daily Quota */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="إضافة صورة مرجعية"
+                  title="إضافة صورة مرجعية"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  className="nodrag w-9 h-9 shrink-0 rounded-lg bg-[#0D1015] border border-[#262E3B] text-[#94A3B8] flex items-center justify-center hover:border-[#38BDF8]/60 hover:text-[#38BDF8] transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(e) => {
+                    void handleAddReference(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                {allImageItems.map((item) => (
+                  <RefThumb
+                    key={item.key}
+                    src={item.src}
+                    alt={item.tag}
+                    badge={item.tag}
+                    linked={item.linked}
+                    onClick={() => insertImageTag(item.tag)}
+                    onRemove={() => {
+                      if (item.linked && item.edgeId) {
+                        deleteEdge(item.edgeId);
+                      } else if (typeof item.localIndex === 'number') {
+                        updateNodeData(id, {
+                          referenceImages: localRefs.filter((_, j) => j !== item.localIndex),
+                        });
+                      }
+                    }}
+                  />
+                ))}
               </div>
 
-              {visionOpen && (
-                <div
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
                   dir="rtl"
-                  onClick={(e) => e.stopPropagation()}
-                  className="nodrag nowheel rounded-xl bg-black/80 backdrop-blur-md border border-white/20 p-2 flex flex-col gap-2"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (allImages.length === 0) {
+                      showToast('يرجى إرفاق صورة أو توصيلها بالعقدة أولاً', 'info');
+                      return;
+                    }
+                    setVisionOpen((v) => !v);
+                  }}
+                  className="nodrag inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0D1015] hover:bg-[#1D2532] border border-[#262E3B] hover:border-[#38BDF8]/50 text-[11px] font-medium text-[#F1F5F9] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold text-zinc-300">
-                      اكتب بالعربي ماذا تريد من الصور (انقر على Image 1/2 لإدراجها):
+                  <Sparkles className="w-3 h-3 text-[#38BDF8]" />
+                  <span>استخراج برومبت من الصورة</span>
+                </button>
+
+                <div className="relative group/quota inline-flex">
+                  <span
+                    dir="rtl"
+                    title="يتجدد الرصيد المجاني تلقائياً يومياً الساعة 12:00 منتصف الليل بتوقيت دمشق (Asia/Damascus)"
+                    className={`px-2 py-0.5 rounded-md bg-[#0D1015] border text-[10px] font-medium inline-flex items-center gap-1 cursor-help ${
+                      remainingPromptUses === 0
+                        ? 'border-rose-500/40 text-rose-300'
+                        : remainingPromptUses <= 3
+                          ? 'border-amber-500/40 text-amber-300'
+                          : 'border-[#10B981]/35 text-[#10B981]'
+                    }`}
+                  >
+                    <span>متبقي</span>
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">
+                      {remainingPromptUses}/{dailyPromptLimit}
                     </span>
-                    <button
-                      type="button"
-                      aria-label="إغلاق"
-                      onClick={() => setVisionOpen(false)}
-                      className="p-0.5 rounded-full text-zinc-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      ref={visionInputRef}
-                      type="text"
-                      value={visionInstruction}
-                      onChange={(e) => setVisionInstruction(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleGenerateVisionPrompt();
-                        }
-                      }}
-                      placeholder="مثال: حافظ على كتلة Image 1 وطبق خامات Image 2..."
-                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#F97316]"
-                    />
-                    <button
-                      type="button"
-                      disabled={visionLoading}
-                      onClick={() => void handleGenerateVisionPrompt()}
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[11px] font-bold disabled:opacity-60 cursor-pointer"
-                    >
-                      {visionLoading ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3 h-3" />
-                      )}
-                      <span>توليد البرومبت</span>
-                    </button>
+                    <span>محاولة مجانية اليوم</span>
+                  </span>
+                  <div
+                    dir="rtl"
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 group-hover/quota:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 w-56 rounded-xl bg-[#151A22] border border-[#262E3B] px-2.5 py-2 text-[10px] leading-relaxed text-[#F1F5F9] shadow-2xl z-50"
+                  >
+                    يتجدد الرصيد المجاني لمستخرج البرومبت يومياً الساعة{' '}
+                    <span dir="ltr" className="font-mono text-[#38BDF8]">
+                      12:00 AM
+                    </span>{' '}
+                    بتوقيت دمشق (
+                    <span dir="ltr" className="font-mono text-[#94A3B8]">
+                      Asia/Damascus
+                    </span>
+                    ).
                   </div>
                 </div>
-              )}
+              </div>
+            </div>
 
-              <label htmlFor={`prompt-${id}`} className="sr-only">
-                البرومبت
-              </label>
+            {visionOpen && (
+              <div
+                dir="rtl"
+                onClick={(e) => e.stopPropagation()}
+                className="nodrag nowheel rounded-xl bg-[#0D1015] border border-[#262E3B] p-2.5 flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold text-[#94A3B8]">
+                    اكتب بالعربي ماذا تريد من الصور (انقر على Image 1/2 لإدراجها):
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="إغلاق"
+                    onClick={() => setVisionOpen(false)}
+                    className="p-0.5 rounded-full text-[#94A3B8] hover:text-[#F1F5F9] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={visionInputRef}
+                    type="text"
+                    value={visionInstruction}
+                    onChange={(e) => setVisionInstruction(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleGenerateVisionPrompt();
+                      }
+                    }}
+                    placeholder="مثال: حافظ على كتلة Image 1 وطبق خامات Image 2..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#151A22] border border-[#262E3B] text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                  />
+                  <button
+                    type="button"
+                    disabled={visionLoading}
+                    onClick={() => void handleGenerateVisionPrompt()}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] text-[11px] font-bold disabled:opacity-60 cursor-pointer transition-colors"
+                  >
+                    {visionLoading ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3 h-3" />
+                    )}
+                    <span>توليد البرومبت</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Row 2: Inset Prompt Box */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor={`prompt-${id}`} className="text-[10px] font-medium text-[#94A3B8]" dir="rtl">
+                  وصف المشهد المعماري (Prompt)
+                </label>
+                <div className="flex items-center gap-2">
+                  {followsUpstream && (
+                    <span className="text-[10px] text-[#38BDF8]" dir="rtl">
+                      متصل بعقدة نصية
+                    </span>
+                  )}
+                  {data.engineDefaultPrompt &&
+                    promptValue.trim() !== data.engineDefaultPrompt.trim() && (
+                      <button
+                        type="button"
+                        dir="rtl"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updateNodeData(id, { prompt: data.engineDefaultPrompt });
+                        }}
+                        className="nodrag inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0D1015] hover:bg-[#1D2532] border border-[#262E3B] text-[10px] font-medium text-[#38BDF8] cursor-pointer"
+                      >
+                        <span>إدراج البرومبت المقترح</span>
+                      </button>
+                    )}
+                </div>
+              </div>
               <textarea
                 ref={promptTextareaRef}
                 id={`prompt-${id}`}
@@ -726,86 +780,77 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 value={promptValue}
                 onChange={(e) => updateNodeData(id, { prompt: e.target.value })}
                 placeholder="صف المشهد المعماري الذي تريد توليده..."
-                className="nodrag nowheel w-full resize-none bg-transparent text-sm leading-relaxed text-white placeholder:text-white/50 focus:outline-none"
+                className="nodrag nowheel w-full resize-none rounded-lg bg-[#0D1015] border border-[#262E3B] focus:border-[#38BDF8] px-2.5 py-2 text-xs leading-relaxed text-[#F1F5F9] placeholder:text-[#64748B] focus:outline-none transition-colors"
               />
-              {data.engineDefaultPrompt &&
-                promptValue.trim() !== data.engineDefaultPrompt.trim() && (
-                  <button
-                    type="button"
-                    dir="rtl"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateNodeData(id, { prompt: data.engineDefaultPrompt });
-                    }}
-                    className="nodrag mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] font-medium text-white/90 cursor-pointer"
-                  >
-                    <span>إدراج البرومبت المقترح</span>
-                  </button>
-                )}
             </div>
 
-            {/* Row 3: settings capsules + circular run */}
-            <div className="flex items-center gap-1.5">
+            {/* Row 3: Generation Parameters + Primary Sky-Cyan Generate CTA */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
               <div className="flex flex-1 flex-wrap items-center gap-1.5 min-w-0">
-                <div className={`${GLASS_PILL} px-1`} role="group" aria-label="عدد النسخ">
+                {/* Batch Stepper */}
+                <div
+                  className="nodrag nowheel inline-flex items-center gap-0.5 h-8 px-1 rounded-lg bg-[#0D1015] border border-[#262E3B] text-[#F1F5F9] text-xs"
+                  role="group"
+                  aria-label="عدد النسخ"
+                >
                   <button
                     type="button"
                     aria-label="تقليل عدد النسخ"
                     disabled={batchCount <= 1}
                     onClick={() => updateNodeData(id, { batchCount: batchCount - 1 })}
-                    className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-[#94A3B8] hover:bg-[#1D2532] hover:text-[#F1F5F9] disabled:opacity-40 cursor-pointer"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="tabular-nums w-5 text-center">x{batchCount}</span>
+                  <span className="tabular-nums font-mono text-[11px] w-5 text-center">x{batchCount}</span>
                   <button
                     type="button"
                     aria-label="زيادة عدد النسخ"
                     disabled={batchCount >= MAX_BATCH}
                     onClick={() => updateNodeData(id, { batchCount: batchCount + 1 })}
-                    className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 disabled:opacity-40 cursor-pointer"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-[#94A3B8] hover:bg-[#1D2532] hover:text-[#F1F5F9] disabled:opacity-40 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
 
-                {/* Engine Capsule Button */}
+                {/* Engine Picker Trigger */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenPopover((v) => (v === 'engine' ? null : 'engine'));
                   }}
-                  className={`${GLASS_PILL} max-w-[140px] cursor-pointer`}
+                  className="nodrag nowheel inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#0D1015] border border-[#262E3B] hover:border-[#38BDF8]/50 text-[#F1F5F9] text-xs max-w-[140px] transition-colors cursor-pointer"
                 >
-                  <span className="truncate">{data.engineName || data.model}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                  <span className="truncate font-medium">{data.engineName || data.model}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-[#94A3B8]" />
                 </button>
 
-                {/* Aspect Ratio Capsule Button */}
+                {/* Aspect Ratio Trigger */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenPopover((v) => (v === 'ratio' ? null : 'ratio'));
                   }}
-                  className={`${GLASS_PILL} cursor-pointer`}
+                  className="nodrag nowheel inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#0D1015] border border-[#262E3B] hover:border-[#38BDF8]/50 text-[#F1F5F9] text-xs transition-colors cursor-pointer"
                 >
-                  <span className="font-mono">{aspectRatio}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                  <span className="font-mono text-[11px]">{aspectRatio}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-[#94A3B8]" />
                 </button>
 
-                {/* Resolution Capsule Button */}
+                {/* Resolution Trigger */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenPopover((v) => (v === 'resolution' ? null : 'resolution'));
                   }}
-                  className={`${GLASS_PILL} cursor-pointer`}
+                  className="nodrag nowheel inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#0D1015] border border-[#262E3B] hover:border-[#38BDF8]/50 text-[#F1F5F9] text-xs transition-colors cursor-pointer"
                 >
-                  <span className="font-mono">{resolution}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+                  <span className="font-mono text-[11px]">{resolution}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 text-[#94A3B8]" />
                 </button>
 
                 {/* Advanced Settings Button */}
@@ -813,72 +858,76 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   type="button"
                   aria-label="الإعدادات المتقدمة"
                   aria-expanded={openPopover === 'advanced'}
-                  title="Settings"
+                  title="الإعدادات المتقدمة"
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenPopover((v) => (v === 'advanced' ? null : 'advanced'));
                   }}
-                  className={`${GLASS_PILL} w-8 justify-center px-0 cursor-pointer`}
+                  className="nodrag nowheel inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0D1015] border border-[#262E3B] hover:border-[#38BDF8]/50 text-[#94A3B8] hover:text-[#F1F5F9] transition-colors cursor-pointer"
                 >
                   <Settings2 className="w-3.5 h-3.5" />
                 </button>
-
-                {hasEnoughCredits ? (
-                  <span
-                    dir="rtl"
-                    className="px-2.5 py-0.5 rounded-full bg-black/60 border border-emerald-500/35 text-[10px] font-medium text-emerald-300 inline-flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <span>التكلفة:</span>
-                    <span dir="ltr" className="font-mono font-bold tabular-nums">
-                      {totalCost}
-                    </span>
-                    <span>كريديت • رصيدك يكفي</span>
-                    <span dir="ltr" className="font-mono font-bold tabular-nums">
-                      {remainingImagesCount}
-                    </span>
-                    <span>صور</span>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    dir="rtl"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerInsufficientCreditsToast();
-                    }}
-                    className="nodrag px-2.5 py-0.5 rounded-full bg-rose-950/75 border border-rose-500/45 text-[10px] font-semibold text-rose-300 hover:bg-rose-900/75 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <span>التكلفة:</span>
-                    <span dir="ltr" className="font-mono font-bold tabular-nums">
-                      {totalCost}
-                    </span>
-                    <span>كريديت • رصيدك غير كافٍ</span>
-                  </button>
-                )}
               </div>
 
-              {/* Dynamic Generate Button with Live Credit Cost */}
-              <div className="relative group/run shrink-0">
+              {/* Primary Sky-Cyan Generate CTA */}
+              <button
+                type="button"
+                dir="rtl"
+                aria-label={`توليد (${totalCost} كريديت)`}
+                title={`توليد (${totalCost} كريديت)`}
+                disabled={running}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleGenerate();
+                }}
+                className="nodrag shrink-0 h-8 px-3.5 rounded-lg bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 disabled:opacity-60 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                {running ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ArrowUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                )}
+                <span>توليد • {totalCost} كريديت</span>
+              </button>
+            </div>
+
+            {/* Row 4: Live Balance Coverage Footer */}
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#262E3B]/70">
+              {hasEnoughCredits ? (
+                <span
+                  dir="rtl"
+                  className="text-[10px] font-medium text-[#10B981] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span>التكلفة:</span>
+                  <span dir="ltr" className="font-mono font-bold tabular-nums">
+                    {totalCost}
+                  </span>
+                  <span>كريديت • رصيدك يكفي</span>
+                  <span dir="ltr" className="font-mono font-bold tabular-nums">
+                    {remainingImagesCount}
+                  </span>
+                  <span>صور</span>
+                </span>
+              ) : (
                 <button
                   type="button"
                   dir="rtl"
-                  aria-label={`توليد (${totalCost} كريديت)`}
-                  title={`توليد (${totalCost} كريديت)`}
-                  disabled={running}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void handleGenerate();
+                    triggerInsufficientCreditsToast();
                   }}
-                  className="nodrag h-9 px-3.5 rounded-full bg-[var(--af-accent)] text-[#111214] font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-lg hover:brightness-110 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  className="nodrag text-[10px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
-                  {running ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ArrowUp className="w-3.5 h-3.5" />
-                  )}
-                  <span>توليد ({totalCost} كريديت)</span>
+                  <span>التكلفة:</span>
+                  <span dir="ltr" className="font-mono font-bold tabular-nums">
+                    {totalCost}
+                  </span>
+                  <span>كريديت • رصيدك غير كافٍ — اضغط للشحن</span>
                 </button>
-              </div>
+              )}
+              <span className="text-[10px] font-mono text-[#64748B]">
+                {allImageItems.length > 0 ? `${allImageItems.length} ref` : 'text-to-image'}
+              </span>
             </div>
           </div>
         </div>

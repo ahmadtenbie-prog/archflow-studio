@@ -11,6 +11,7 @@ import React, {
 import {
   Background,
   BackgroundVariant,
+  Controls,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -24,7 +25,9 @@ import '@xyflow/react/dist/style.css';
 import {
   AlertCircle,
   CheckCircle2,
+  Cpu,
   Hand,
+  ImagePlus,
   Info,
   LayoutGrid,
   Map as MapIcon,
@@ -32,6 +35,7 @@ import {
   MousePointer2,
   Plus,
   Redo2,
+  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { HANDLE_TYPE_REGISTRY, PORT_COLORS } from '@/lib/constants';
@@ -664,16 +668,16 @@ function CanvasInner() {
             maxZoom={2.5}
             proOptions={{ hideAttribution: true }}
             style={{ width: '100%', height: '100%' }}
-            className={theme === 'dark' ? 'bg-[#141416]' : 'bg-[#F5F5F7]'}
+            className={theme === 'dark' ? 'bg-[#0D1015]' : 'bg-[#F1F5F9]'}
           >
             <Background
               variant={BackgroundVariant.Dots}
-              gap={20}
-              size={1.2}
-              color={
-                theme === 'dark' ? 'rgba(255,255,255,0.14)' : '#D4D4D8'
-              }
+              gap={22}
+              size={1.25}
+              color={theme === 'dark' ? '#1E2633' : '#CBD5E1'}
             />
+
+            <Controls position="bottom-left" showInteractive={false} />
 
             {showMiniMap && (
               <MiniMap
@@ -683,8 +687,8 @@ function CanvasInner() {
                 nodeColor={(n) => {
                   if (n.type === 'stickyNoteNode') return '#fcd34d';
                   if (n.type === 'textNode' || n.type === 'promptEnhancerNode')
-                    return PORT_COLORS.text;
-                  return PORT_COLORS.image;
+                    return '#38BDF8';
+                  return '#10B981';
                 }}
                 maskColor="var(--af-minimap-mask)"
               />
@@ -699,22 +703,22 @@ function CanvasInner() {
             .map((n) => n.id);
           if (selectedMemberIds.length < 2 || isStructureLocked) return null;
           return (
-            <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--af-surface)] border border-[var(--af-accent)]/50 shadow-2xl backdrop-blur-md text-xs">
-              <span className="font-semibold text-[var(--af-text)] px-1">
+            <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#151A22]/95 border border-[#38BDF8]/45 shadow-2xl backdrop-blur-md text-xs text-[#F1F5F9]">
+              <span className="font-semibold px-1">
                 {selectedMemberIds.length} محدد
               </span>
-              <span className="h-3.5 w-px bg-[var(--af-border)]" />
+              <span className="h-3.5 w-px bg-[#262E3B]" />
               <button
                 type="button"
                 onClick={() => setGroupModalOpen(true)}
-                className="px-2.5 py-1 rounded-full bg-[var(--af-accent)] hover:bg-[var(--af-accent-hover)] text-[var(--af-accent-contrast)] font-semibold transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded-full bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] font-bold transition-colors cursor-pointer"
               >
                 تجميع
               </button>
               <button
                 type="button"
                 onClick={() => duplicateBranch(selectedMemberIds)}
-                className="px-2.5 py-1 rounded-full bg-[var(--af-surface-2)] hover:bg-[var(--af-border)] border border-[var(--af-border)] text-[var(--af-text)] font-medium transition-colors cursor-pointer"
+                className="px-2.5 py-1 rounded-full bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-[#F1F5F9] font-medium transition-colors cursor-pointer"
               >
                 تكرار الفرع
               </button>
@@ -722,52 +726,71 @@ function CanvasInner() {
           );
         })()}
 
-        {/* Capsule 1: Vertical Floating Tool Bar (Left Center) */}
+        {/* Centered Floating Bottom Tool Dock — Architectural Slate */}
         <div
           ref={addMenuRef}
-          className="pointer-events-auto absolute left-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 rounded-full bg-white/95 dark:bg-[#18181B]/95 border border-zinc-200 dark:border-white/10 p-1.5 shadow-2xl backdrop-blur-md"
+          dir="rtl"
+          className="pointer-events-auto absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-2 rounded-2xl bg-[#151A22]/90 border border-[#262E3B] shadow-[0_16px_40px_rgba(0,0,0,0.55)] backdrop-blur-md text-xs text-[#F1F5F9]"
         >
-          <button
-            type="button"
-            onClick={() => setInteractionMode('select')}
-            title="أداة التحديد (Select)"
-            aria-label="أداة التحديد"
-            className={`p-2 rounded-full transition-colors cursor-pointer ${
-              interactionMode === 'select'
-                ? 'bg-[#F97316] text-[#111214]'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10'
-            }`}
-          >
-            <MousePointer2 className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setInteractionMode('pan')}
-            title="أداة اليد والتحريك (Pan)"
-            aria-label="أداة التحريك"
-            className={`p-2 rounded-full transition-colors cursor-pointer ${
-              interactionMode === 'pan'
-                ? 'bg-[#F97316] text-[#111214]'
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-white/10'
-            }`}
-          >
-            <Hand className="w-4 h-4" />
-          </button>
-
+          {/* Quick-Add Core Nodes */}
           {!isStructureLocked && (
             <>
-              <span className="w-5 h-px bg-zinc-200 dark:bg-white/10 my-0.5" />
+              <button
+                type="button"
+                onClick={() =>
+                  addNode(
+                    'mediaUploadNode',
+                    findNonOverlappingPosition(getViewportCenterFlow())
+                  )
+                }
+                title="إضافة عقدة صورة مرجعية"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-[#F1F5F9] hover:border-[#38BDF8]/50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-[#38BDF8]" />
+                <span className="hidden sm:inline font-medium">صورة مرجعية</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  addNode(
+                    'promptEnhancerNode',
+                    findNonOverlappingPosition(getViewportCenterFlow())
+                  )
+                }
+                title="إضافة عقدة مستخرج / محسّن البرومبت"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] text-[#F1F5F9] hover:border-[#38BDF8]/50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
+                <span className="hidden sm:inline font-medium">مستخرج البرومبت</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  addNode(
+                    'imageGeneratorNode',
+                    findNonOverlappingPosition(getViewportCenterFlow())
+                  )
+                }
+                title="إضافة عقدة توليد صورة"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] font-bold shadow-md shadow-sky-500/20 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                <span>توليد صورة</span>
+              </button>
+
+              {/* More Nodes Popover */}
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setAddMenuOpen((v) => !v)}
-                  title="إضافة عقدة جديدة"
-                  aria-label="إضافة عقدة جديدة"
-                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  title="المزيد من العقد"
+                  aria-label="المزيد من العقد"
+                  className={`p-1.5 rounded-xl border transition-colors cursor-pointer ${
                     addMenuOpen
-                      ? 'bg-[#F97316]/20 text-[#F97316]'
-                      : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10'
+                      ? 'bg-[#38BDF8]/20 border-[#38BDF8]/40 text-[#38BDF8]'
+                      : 'bg-[#0F141C] border-[#262E3B] text-[#94A3B8] hover:text-[#F1F5F9]'
                   }`}
                 >
                   <Plus className="w-4 h-4" />
@@ -776,15 +799,12 @@ function CanvasInner() {
                 {addMenuOpen && (
                   <div
                     dir="rtl"
-                    className="absolute left-full top-1/2 -translate-y-1/2 ml-3 w-48 rounded-xl bg-white dark:bg-[#18181B] border border-zinc-200 dark:border-white/10 shadow-2xl p-1.5 z-50 space-y-0.5"
+                    className="absolute bottom-full right-0 mb-2.5 w-48 rounded-xl bg-[#151A22] border border-[#262E3B] shadow-2xl p-1.5 z-50 space-y-0.5"
                   >
                     {(
                       [
                         { type: 'textNode', label: 'نص (Prompt)' },
-                        { type: 'promptEnhancerNode', label: 'تحسين برومبت' },
-                        { type: 'imageGeneratorNode', label: 'توليد صورة' },
                         { type: 'imageUpscalerNode', label: 'تكبير 4K' },
-                        { type: 'mediaUploadNode', label: 'رفع صورة مرجعية' },
                         { type: 'previewCompareNode', label: 'مقارنة قبل / بعد' },
                       ] as { type: CustomNodeType; label: string }[]
                     ).map((item) => (
@@ -798,7 +818,7 @@ function CanvasInner() {
                           );
                           setAddMenuOpen(false);
                         }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-medium text-[#F1F5F9] hover:bg-[#1C2330] transition-colors cursor-pointer"
                       >
                         + {item.label}
                       </button>
@@ -806,22 +826,52 @@ function CanvasInner() {
                   </div>
                 )}
               </div>
+
+              <span className="w-px h-5 bg-[#262E3B] mx-0.5" />
             </>
           )}
-        </div>
 
-        {/* Capsule 2: Compact Bottom Control Capsule (Bottom Left) */}
-        <div className="pointer-events-auto absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-full bg-white/95 dark:bg-[#18181B]/95 border border-zinc-200 dark:border-white/10 px-2 py-1 shadow-2xl backdrop-blur-md text-xs">
+          {/* Mode & History Controls */}
+          <button
+            type="button"
+            onClick={() => setInteractionMode('select')}
+            title="أداة التحديد (Select)"
+            aria-label="أداة التحديد"
+            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+              interactionMode === 'select'
+                ? 'bg-[#38BDF8]/20 text-[#38BDF8]'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330]'
+            }`}
+          >
+            <MousePointer2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setInteractionMode('pan')}
+            title="أداة اليد والتحريك (Pan)"
+            aria-label="أداة التحريك"
+            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+              interactionMode === 'pan'
+                ? 'bg-[#38BDF8]/20 text-[#38BDF8]'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330]'
+            }`}
+          >
+            <Hand className="w-4 h-4" />
+          </button>
+
+          <span className="w-px h-5 bg-[#262E3B] mx-0.5" />
+
           <button
             type="button"
             disabled={pastCount === 0}
             onClick={undo}
             title="تراجع (Ctrl+Z)"
             aria-label="تراجع"
-            className={`p-1.5 rounded-full transition-colors ${
+            className={`p-1.5 rounded-xl transition-colors ${
               pastCount === 0
-                ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
-                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 cursor-pointer'
+                ? 'text-[#334155] cursor-not-allowed'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330] cursor-pointer'
             }`}
           >
             <Undo2 className="w-3.5 h-3.5" />
@@ -833,27 +883,27 @@ function CanvasInner() {
             onClick={redo}
             title="إعادة (Ctrl+Y)"
             aria-label="إعادة"
-            className={`p-1.5 rounded-full transition-colors ${
+            className={`p-1.5 rounded-xl transition-colors ${
               futureCount === 0
-                ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
-                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 cursor-pointer'
+                ? 'text-[#334155] cursor-not-allowed'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330] cursor-pointer'
             }`}
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
 
-          <span className="w-px h-3.5 bg-zinc-200 dark:bg-white/10 mx-0.5" />
+          <span className="w-px h-5 bg-[#262E3B] mx-0.5" />
 
           <button
             type="button"
             onClick={() =>
               fitView({ padding: 0.2, maxZoom: 1, duration: 300 })
             }
-            title="ملاءمة العرض (Fit View)"
-            className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            title="ملاءمة وإعادة ضبط العرض (Fit View)"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-medium text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330] transition-colors cursor-pointer"
           >
-            <Maximize className="w-3 h-3" />
-            <span>Fit View</span>
+            <Maximize className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">ملاءمة العرض</span>
           </button>
 
           <button
@@ -861,7 +911,7 @@ function CanvasInner() {
             onClick={handleAutoLayout}
             title="ترتيب تلقائي"
             aria-label="ترتيب تلقائي"
-            className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-1.5 rounded-xl text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330] transition-colors cursor-pointer"
           >
             <LayoutGrid className="w-3.5 h-3.5" />
           </button>
@@ -871,10 +921,10 @@ function CanvasInner() {
             onClick={() => setShowMiniMap((v) => !v)}
             title="إظهار / إخفاء الخريطة المصغرة"
             aria-label="إظهار أو إخفاء الخريطة المصغرة"
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+            className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
               showMiniMap
-                ? 'bg-[#F97316]/20 text-[#F97316]'
-                : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
+                ? 'bg-[#38BDF8]/20 text-[#38BDF8]'
+                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#1C2330]'
             }`}
           >
             <MapIcon className="w-3.5 h-3.5" />

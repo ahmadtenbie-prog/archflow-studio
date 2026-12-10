@@ -67,10 +67,10 @@ export function TypedHandle({
             width: 28,
             height: 28,
             borderRadius: 9999,
-            backgroundColor: 'var(--af-node-bg)',
-            border: `1.5px solid ${color}`,
-            color,
-            boxShadow: `0 0 0 3px ${color}1f, 0 4px 12px rgba(0,0,0,0.25)`,
+            backgroundColor: '#151A22',
+            border: `1.5px solid #38BDF8`,
+            color: '#38BDF8',
+            boxShadow: `0 0 0 3px rgba(56, 189, 248, 0.16), 0 4px 12px rgba(0,0,0,0.4)`,
             pointerEvents: 'auto',
           }}
         >
@@ -78,7 +78,7 @@ export function TypedHandle({
         </Handle>
         {label && (
           <span
-            className={`pointer-events-none absolute px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-[var(--af-node-chrome)] border border-[var(--af-border)] text-[var(--af-text-muted)] whitespace-nowrap opacity-0 group-hover/handle:opacity-100 transition-opacity ${
+            className={`pointer-events-none absolute px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-[#151A22] border border-[#262E3B] text-[#94A3B8] whitespace-nowrap opacity-0 group-hover/handle:opacity-100 transition-opacity ${
               isTop
                 ? 'bottom-9 left-1/2 -translate-x-1/2'
                 : isBottom
@@ -115,9 +115,9 @@ export function TypedHandle({
           transform: 'none',
           width: 13,
           height: 13,
-          backgroundColor: color,
-          border: '2.5px solid var(--af-surface)',
-          boxShadow: `0 0 0 1px ${color}66`,
+          backgroundColor: '#38BDF8',
+          border: '2.5px solid #151A22',
+          boxShadow: '0 0 0 1.5px rgba(56, 189, 248, 0.45)',
           pointerEvents: 'auto',
         }}
       />

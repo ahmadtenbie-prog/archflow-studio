@@ -464,7 +464,7 @@ export const useStudioHudStore = create<StudioHudStore>((set, get) => ({
         `/api/credits/transactions?offset=${offset}&limit=${TRANSACTIONS_PAGE_SIZE}`,
         { cache: 'no-store' }
       );
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         transactions?: StudioTransaction[];
         totalCount?: number;
@@ -510,7 +510,7 @@ export const useStudioHudStore = create<StudioHudStore>((set, get) => ({
         body: JSON.stringify({ code }),
       });
 
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         creditsAdded?: number;
         balanceAfter?: number;

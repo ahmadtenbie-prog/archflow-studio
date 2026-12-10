@@ -28,17 +28,17 @@ export function StudioHudToast({ onOpenTopUp }: StudioHudToastProps) {
           isInsufficient
             ? 'bg-rose-950/95 border-rose-500/50 text-rose-100'
             : isRefund
-              ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100'
-              : 'bg-[var(--af-surface)]/95 border-[var(--af-border-strong)] text-[var(--af-text)]'
+              ? 'bg-emerald-950/95 border-[#10B981]/50 text-emerald-100'
+              : 'bg-[#151A22]/95 border-[#262E3B] text-[#F1F5F9]'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {isInsufficient ? (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : isRefund ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
           ) : (
-            <Info className="w-4 h-4 text-[#F97316] shrink-0" />
+            <Info className="w-4 h-4 text-[#38BDF8] shrink-0" />
           )}
           <span className="leading-relaxed">{hudToast.message}</span>
         </div>
@@ -55,7 +55,7 @@ export function StudioHudToast({ onOpenTopUp }: StudioHudToastProps) {
                   openWalletModal('topup');
                 }
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-[11px] font-bold shadow-md cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] text-[11px] font-bold shadow-md cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3 h-3" />
               <span>شحن الرصيد</span>

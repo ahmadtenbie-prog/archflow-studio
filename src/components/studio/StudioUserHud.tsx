@@ -86,20 +86,20 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
     router.refresh();
   };
 
-  // Semantic pill styling: normal slate/orange, amber when < 10, rose when 0
+  // Semantic pill styling: normal slate/sky-cyan, amber when < 10, rose when 0
   const pillColorClasses =
     creditsBalance === 0
-      ? 'bg-rose-500/12 border-rose-500/45 text-rose-500 dark:text-rose-300'
+      ? 'bg-rose-500/12 border-rose-500/45 text-rose-300'
       : creditsBalance < 10
-        ? 'bg-amber-500/12 border-amber-500/45 text-amber-600 dark:text-amber-300'
-        : 'bg-[var(--af-surface-2)] border-[var(--af-border)] text-[var(--af-text)]';
+        ? 'bg-amber-500/12 border-amber-500/45 text-amber-300'
+        : 'bg-[#0F141C] border-[#262E3B] text-[#F1F5F9]';
 
   const coinColorClass =
     creditsBalance === 0
-      ? 'text-rose-500 dark:text-rose-400'
+      ? 'text-rose-400'
       : creditsBalance < 10
-        ? 'text-amber-500 dark:text-amber-400'
-        : 'text-[#F97316]';
+        ? 'text-amber-400'
+        : 'text-[#38BDF8]';
 
   const displayName =
     user.fullName?.trim() || user.email?.split('@')[0] || 'مستخدم';
@@ -150,23 +150,23 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
             <ChevronDown className="w-3 h-3 opacity-70" />
           </button>
 
-          <span className="w-px h-3 bg-current opacity-25" />
+          <span className="w-px h-3 bg-[#262E3B]" />
 
           <button
             type="button"
             onClick={() => handleWalletAction('topup')}
-            className="font-bold text-[#F97316] hover:underline cursor-pointer whitespace-nowrap"
+            className="font-bold text-[#38BDF8] hover:text-[#7DD3FC] cursor-pointer whitespace-nowrap transition-colors"
           >
-            + شحن
+            + شحن الكريديت
           </button>
         </div>
 
         {balanceOpen && (
-          <div className="absolute left-0 top-full mt-2 w-80 rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl z-50 overflow-hidden">
+          <div className="absolute left-0 top-full mt-2 w-80 rounded-xl bg-[#151A22] border border-[#262E3B] shadow-[0_16px_40px_rgba(0,0,0,0.55)] z-50 overflow-hidden text-[#F1F5F9]">
             {/* Balance Header */}
-            <div className="p-3.5 border-b border-[var(--af-border)] flex items-center justify-between gap-3">
+            <div className="p-3.5 border-b border-[#262E3B] flex items-center justify-between gap-3">
               <div>
-                <div className="text-[11px] text-[var(--af-text-muted)]">
+                <div className="text-[11px] text-[#94A3B8]">
                   رصيدك الدائم الحالي
                 </div>
                 <div className="flex items-baseline gap-1.5 mt-0.5">
@@ -177,12 +177,12 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
                         ? 'text-rose-400'
                         : creditsBalance < 10
                           ? 'text-amber-400'
-                          : 'text-[var(--af-text)]'
+                          : 'text-[#F1F5F9]'
                     }`}
                   >
                     {creditsBalance}
                   </span>
-                  <span className="text-xs font-medium text-[var(--af-text-muted)]">
+                  <span className="text-xs font-medium text-[#94A3B8]">
                     كريديت
                   </span>
                 </div>
@@ -191,10 +191,10 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
               <button
                 type="button"
                 onClick={() => handleWalletAction('topup')}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-xs font-bold shadow-md shadow-orange-500/20 cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] text-xs font-bold shadow-md shadow-sky-500/20 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>شحن الرصيد</span>
+                <span>شحن الكريديت</span>
               </button>
             </div>
 
@@ -287,31 +287,31 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
           }}
           aria-expanded={userMenuOpen}
           aria-label="قائمة الحساب"
-          className="inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-full bg-[var(--af-surface-2)] hover:bg-[var(--af-surface)] border border-[var(--af-border)] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 pl-2 pr-1 py-1 rounded-full bg-[#0F141C] hover:bg-[#1C2330] border border-[#262E3B] transition-colors cursor-pointer"
         >
-          <span className="w-6 h-6 rounded-full bg-[#F97316]/20 border border-[#F97316]/40 text-[#F97316] text-[11px] font-bold flex items-center justify-center">
+          <span className="w-6 h-6 rounded-full bg-[#38BDF8]/15 border border-[#38BDF8]/40 text-[#38BDF8] text-[11px] font-bold flex items-center justify-center">
             {avatarInitial}
           </span>
-          <ChevronDown className="w-3 h-3 text-[var(--af-text-muted)]" />
+          <ChevronDown className="w-3 h-3 text-[#94A3B8]" />
         </button>
 
         {userMenuOpen && (
-          <div className="absolute left-0 top-full mt-2 w-60 rounded-2xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] shadow-2xl z-50 overflow-hidden">
+          <div className="absolute left-0 top-full mt-2 w-60 rounded-xl bg-[#151A22] border border-[#262E3B] shadow-[0_16px_40px_rgba(0,0,0,0.55)] z-50 overflow-hidden text-[#F1F5F9]">
             {/* User Identity Header */}
-            <div className="px-3.5 py-3 border-b border-[var(--af-border)] space-y-0.5">
+            <div className="px-3.5 py-3 border-b border-[#262E3B] space-y-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--af-text)] truncate">
+                <span className="text-xs font-bold text-[#F1F5F9] truncate">
                   {displayName}
                 </span>
                 {user.role === 'admin' && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#F97316]/15 text-[#F97316] text-[10px] font-bold shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#38BDF8]/15 text-[#38BDF8] text-[10px] font-bold shrink-0">
                     مدير
                   </span>
                 )}
               </div>
               <div
                 dir="ltr"
-                className="text-[11px] font-mono text-[var(--af-text-muted)] truncate text-right"
+                className="text-[11px] font-mono text-[#94A3B8] truncate text-right"
               >
                 {user.email}
               </div>
@@ -322,18 +322,18 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
               <button
                 type="button"
                 onClick={() => handleWalletAction('topup')}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#F1F5F9] hover:bg-[#1C2330] transition-colors cursor-pointer"
               >
-                <Wallet className="w-3.5 h-3.5 text-[#F97316]" />
+                <Wallet className="w-3.5 h-3.5 text-[#38BDF8]" />
                 <span>شحن الرصيد والباقات</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleWalletAction('history')}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#F1F5F9] hover:bg-[#1C2330] transition-colors cursor-pointer"
               >
-                <History className="w-3.5 h-3.5 text-[var(--af-text-muted)]" />
+                <History className="w-3.5 h-3.5 text-[#94A3B8]" />
                 <span>سجل العمليات</span>
               </button>
 
@@ -341,9 +341,9 @@ export function StudioUserHud({ onOpenWallet }: StudioUserHudProps) {
                 <Link
                   href="/admin"
                   onClick={() => setUserMenuOpen(false)}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[var(--af-text)] hover:bg-[var(--af-surface-2)] transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-[#F1F5F9] hover:bg-[#1C2330] transition-colors"
                 >
-                  <Shield className="w-3.5 h-3.5 text-[#F97316]" />
+                  <Shield className="w-3.5 h-3.5 text-[#38BDF8]" />
                   <span>لوحة الإدارة</span>
                 </Link>
               )}

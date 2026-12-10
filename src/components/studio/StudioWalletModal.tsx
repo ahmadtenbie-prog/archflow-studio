@@ -31,7 +31,7 @@ const TX_TYPE_META: Record<
   },
   voucher_redemption: {
     labelAr: 'شحن بكود',
-    badgeClass: 'bg-[#F97316]/15 text-[#F97316] border-[#F97316]/30',
+    badgeClass: 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/30',
   },
   generation_deduction: {
     labelAr: 'توليد صورة',
@@ -151,7 +151,7 @@ export function StudioWalletModal() {
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-[var(--af-border)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 text-[#F97316] flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#38BDF8]/15 border border-[#38BDF8]/30 text-[#38BDF8] flex items-center justify-center">
               <Wallet className="w-4 h-4" />
             </div>
             <div>
@@ -166,7 +166,7 @@ export function StudioWalletModal() {
 
           <div className="flex items-center gap-2.5">
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--af-surface-2)] border border-[var(--af-border)] text-xs">
-              <Coins className="w-3.5 h-3.5 text-[#F97316]" />
+              <Coins className="w-3.5 h-3.5 text-[#38BDF8]" />
               <span dir="ltr" className="font-mono font-bold tabular-nums">
                 {creditsBalance}
               </span>
@@ -191,7 +191,7 @@ export function StudioWalletModal() {
             onClick={() => setWalletModalTab('topup')}
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
               activeTab === 'topup'
-                ? 'border-[#F97316] text-[#F97316]'
+                ? 'border-[#38BDF8] text-[#38BDF8]'
                 : 'border-transparent text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
             }`}
           >
@@ -204,7 +204,7 @@ export function StudioWalletModal() {
             onClick={() => setWalletModalTab('history')}
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
               activeTab === 'history'
-                ? 'border-[#F97316] text-[#F97316]'
+                ? 'border-[#38BDF8] text-[#38BDF8]'
                 : 'border-transparent text-[var(--af-text-muted)] hover:text-[var(--af-text)]'
             }`}
           >
@@ -229,7 +229,7 @@ export function StudioWalletModal() {
               <div className="rounded-2xl bg-[var(--af-surface-2)] border border-[var(--af-border)] p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <div className="flex items-center gap-2">
-                    <Ticket className="w-4 h-4 text-[#F97316]" />
+                    <Ticket className="w-4 h-4 text-[#38BDF8]" />
                     <h3 className="text-sm font-bold">تفعيل كود شحن</h3>
                   </div>
                   <span className="text-[11px] text-[var(--af-text-muted)]">
@@ -251,13 +251,13 @@ export function StudioWalletModal() {
                     }}
                     placeholder="ARCH-XXXX-XXXX"
                     aria-label="كود الشحن"
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] font-mono text-sm tracking-wider uppercase text-left focus:outline-none focus:border-[#F97316]"
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--af-surface)] border border-[var(--af-border-strong)] font-mono text-sm tracking-wider uppercase text-left focus:outline-none focus:border-[#38BDF8]"
                   />
 
                   <button
                     type="submit"
                     disabled={redeeming}
-                    className="px-5 py-2.5 rounded-xl bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-xs sm:text-sm font-bold shadow-md shadow-orange-500/20 inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shrink-0"
+                    className="px-5 py-2.5 rounded-xl bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] text-xs sm:text-sm font-bold shadow-md shadow-sky-500/20 inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 shrink-0"
                   >
                     {redeeming ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -309,12 +309,12 @@ export function StudioWalletModal() {
                         key={pkg.id}
                         className={`relative rounded-2xl p-5 flex flex-col justify-between gap-5 border transition-all ${
                           pkg.isPopular
-                            ? 'bg-[#F97316]/[0.06] border-[#F97316] shadow-xl shadow-orange-500/10'
+                            ? 'bg-[#38BDF8]/[0.06] border-[#38BDF8] shadow-xl shadow-sky-500/10'
                             : 'bg-[var(--af-surface-2)] border-[var(--af-border)]'
                         }`}
                       >
                         {pkg.isPopular && (
-                          <span className="absolute -top-2.5 left-4 px-2.5 py-0.5 rounded-full bg-[#F97316] text-[#111214] text-[10px] font-bold shadow-md">
+                          <span className="absolute -top-2.5 left-4 px-2.5 py-0.5 rounded-full bg-[#38BDF8] text-[#0D1015] text-[10px] font-bold shadow-md">
                             الأكثر طلباً
                           </span>
                         )}
@@ -352,7 +352,7 @@ export function StudioWalletModal() {
                             <div className="flex items-baseline gap-1.5">
                               <span
                                 dir="ltr"
-                                className="text-xl font-mono font-bold tabular-nums text-[#F97316]"
+                                className="text-xl font-mono font-bold tabular-nums text-[#38BDF8]"
                               >
                                 {totalCredits}
                               </span>
@@ -401,7 +401,7 @@ export function StudioWalletModal() {
                           rel="noopener noreferrer"
                           className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-all ${
                             pkg.isPopular
-                              ? 'bg-[#F97316] hover:bg-[#FB923C] text-[#111214] shadow-lg shadow-orange-500/20'
+                              ? 'bg-[#38BDF8] hover:bg-[#7DD3FC] text-[#0D1015] shadow-lg shadow-sky-500/20'
                               : 'bg-[var(--af-surface)] hover:bg-[var(--af-surface-elevated)] border border-[var(--af-border-strong)] text-[var(--af-text)]'
                           }`}
                         >
@@ -426,7 +426,7 @@ export function StudioWalletModal() {
 
               {transactionsLoading && transactions.length === 0 ? (
                 <div className="py-14 flex flex-col items-center justify-center gap-2 text-xs text-[var(--af-text-muted)]">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#F97316]" />
+                  <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
                   <span>جاري تحميل سجل العمليات...</span>
                 </div>
               ) : transactions.length === 0 ? (

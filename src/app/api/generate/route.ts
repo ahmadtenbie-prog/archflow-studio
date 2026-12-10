@@ -143,19 +143,29 @@ export async function GET() {
       }
     }
 
-    const flux3 = (engines ?? []).find((e) => e.id === 'flux-3');
+    const defaultEngines = [
+      { id: 'flux-3-klein', display_name: 'Flux 3 Klein', credit_cost: 1, is_active: true, sort_order: 1 },
+      { id: 'flux-3', display_name: 'Flux 3', credit_cost: 4, is_active: true, sort_order: 2 },
+      { id: 'nano-banana-pro', display_name: 'Nano Banana Pro', credit_cost: 12, is_active: true, sort_order: 3 },
+    ];
+    const safeEngines = engines && engines.length > 0 ? engines : defaultEngines;
+    const flux3 = safeEngines.find((e) => e.id === 'flux-3');
     return NextResponse.json({
       ok: true,
       credits: flux3?.credit_cost ?? 4,
       multipliers,
-      engines: engines ?? [],
+      engines: safeEngines,
     });
   } catch {
     return NextResponse.json({
       ok: true,
       credits: 4,
       multipliers: { '1K': 1.0, '2K': 1.5, '4K': 2.0 },
-      engines: [],
+      engines: [
+        { id: 'flux-3-klein', display_name: 'Flux 3 Klein', credit_cost: 1, is_active: true, sort_order: 1 },
+        { id: 'flux-3', display_name: 'Flux 3', credit_cost: 4, is_active: true, sort_order: 2 },
+        { id: 'nano-banana-pro', display_name: 'Nano Banana Pro', credit_cost: 12, is_active: true, sort_order: 3 },
+      ],
     });
   }
 }
