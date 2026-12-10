@@ -136,8 +136,10 @@ export async function GET() {
 
     const multipliers: Record<string, number> = { '1K': 1.0, '2K': 1.5, '4K': 2.0 };
     for (const row of multRows ?? []) {
-      if (row.resolution && typeof row.multiplier === 'number') {
-        multipliers[row.resolution] = Number(row.multiplier);
+      const res = String(row.resolution ?? '');
+      const mult = Number(row.multiplier);
+      if (res && Number.isFinite(mult) && mult > 0) {
+        multipliers[res] = mult;
       }
     }
 

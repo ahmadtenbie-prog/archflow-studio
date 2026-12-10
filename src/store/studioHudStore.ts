@@ -330,13 +330,10 @@ export const useStudioHudStore = create<StudioHudStore>((set, get) => ({
         ...STUDIO_RESOLUTION_MULTIPLIERS,
       };
       for (const row of multRows ?? []) {
-        if (
-          (row.resolution === '1K' ||
-            row.resolution === '2K' ||
-            row.resolution === '4K') &&
-          Number(row.multiplier) > 0
-        ) {
-          nextMultipliers[row.resolution] = Number(row.multiplier);
+        const res = String(row.resolution ?? '');
+        const mult = Number(row.multiplier);
+        if ((res === '1K' || res === '2K' || res === '4K') && mult > 0) {
+          nextMultipliers[res] = mult;
         }
       }
 
