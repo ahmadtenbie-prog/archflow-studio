@@ -52,8 +52,8 @@ function formatTransactionDetails(row: {
 }
 
 export async function GET(request: Request) {
+  const supabase = await createClient();
   try {
-    const supabase = await createClient();
     const {
       data: { user },
       error: authError,
