@@ -302,38 +302,29 @@ export const useStudioHudStore = create<StudioHudStore>((set, get) => ({
           .order('sort_order', { ascending: true }),
       ]);
 
+      const mappedEngines: StudioEngineRate[] = [];
+      for (const r of engineRows ?? []) {
+        const slug = String(r.id ?? '');
+        if (
+          slug !== 'flux-3-klein' &&
+          slug !== 'flux-3' &&
+          slug !== 'nano-banana-pro'
+        ) {
+          continue;
+        }
+        const fallback = STUDIO_ENGINE_RATES.find((e) => e.slug === slug);
+        mappedEngines.push({
+          slug,
+          name: String(r.display_name || fallback?.name || slug),
+          labelAr: fallback?.labelAr || String(r.display_name || slug),
+          baseCost: Math.max(
+            1,
+            Number(r.credit_cost ?? fallback?.baseCost ?? 4)
+          ),
+        });
+      }
       const nextEngines: StudioEngineRate[] =
-        engineRows && engineRows.length > 0
-          ? engineRows
-              .filter(
-                (
-                  r
-                ): r is {
-                  id: StudioEngineRate['slug'];
-                  display_name: string;
-                  credit_cost: number;
-                  is_active: boolean;
-                  sort_order: number;
-                } =>
-                  r.id === 'flux-3-klein' ||
-                  r.id === 'flux-3' ||
-                  r.id === 'nano-banana-pro'
-              )
-              .map((r) => {
-                const fallback = STUDIO_ENGINE_RATES.find(
-                  (e) => e.slug === r.id
-                );
-                return {
-                  slug: r.id,
-                  name: r.display_name || fallback?.name || r.id,
-                  labelAr: fallback?.labelAr || r.display_name,
-                  baseCost: Math.max(
-                    1,
-                    Number(r.credit_cost ?? fallback?.baseCost ?? 4)
-                  ),
-                };
-              })
-          : STUDIO_ENGINE_RATES;
+        mappedEngines.length > 0 ? mappedEngines : STUDIO_ENGINE_RATES;
 
       const nextMultipliers: Record<RenderResolution, number> = {
         ...STUDIO_RESOLUTION_MULTIPLIERS,

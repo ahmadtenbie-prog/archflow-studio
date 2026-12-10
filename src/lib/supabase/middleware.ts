@@ -45,7 +45,7 @@ export async function updateSession(request: NextRequest) {
     redirectUrl.search = queryString ? `?${queryString}` : '';
     const response = NextResponse.redirect(redirectUrl);
     supabaseResponse.cookies.getAll().forEach((cookie) => {
-      response.cookies.set(cookie.name, cookie.value, cookie);
+      response.cookies.set(cookie);
     });
     return response;
   };
