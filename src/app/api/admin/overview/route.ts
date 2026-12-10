@@ -1,129 +1,149 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { isUserAdmin, loadEconomyConfig } from '@/lib/server/creditEconomy';
+import { requireAdmin } from '@/lib/server/adminGuard';
 
-export async function GET() {
+type AdminPeriod = 'today' | '7d' | '30d' | 'all';
+
+const CANONICAL_ENGINES: Array<{
+  id: 'flux-3-klein' | 'flux-3' | 'nano-banana-pro';
+  name: string;
+}> = [
+  { id: 'flux-3-klein', name: 'Flux 3 Klein' },
+  { id: 'flux-3', name: 'Flux 3' },
+  { id: 'nano-banana-pro', name: 'Nano Banana Pro' },
+];
+
+function computePeriodStartIso(period: AdminPeriod): string | null {
+  const now = new Date();
+  if (period === 'today') {
+    const start = new Date(now);
+    start.setUTCHours(0, 0, 0, 0);
+    return start.toISOString();
+  }
+  if (period === '7d') {
+    return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  }
+  if (period === '30d') {
+    return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  }
+  return null;
+}
+
+export async function GET(request: Request) {
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard.response;
+
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { searchParams } = new URL(request.url);
+    const rawPeriod = searchParams.get('period') ?? '30d';
+    const period: AdminPeriod =
+      rawPeriod === 'today' ||
+      rawPeriod === '7d' ||
+      rawPeriod === '30d' ||
+      rawPeriod === 'all'
+        ? rawPeriod
+        : '30d';
 
-    if (authError || !user) {
-      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+    const sinceIso = computePeriodStartIso(period);
+
+    const profilesQuery = guard.admin
+      .from('profiles')
+      .select('role, credits_balance, created_at');
+
+    let txQuery = guard.admin
+      .from('transactions')
+      .select('type, credits_delta, api_cost_usd, revenue_amount, engine_id, created_at');
+
+    if (sinceIso) {
+      txQuery = txQuery.gte('created_at', sinceIso);
     }
 
-    const allowed = await isUserAdmin(user);
-    if (!allowed) {
-      return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 });
+    const [{ data: profiles, error: profErr }, { data: transactions, error: txErr }] =
+      await Promise.all([profilesQuery, txQuery]);
+
+    if (profErr || txErr) {
+      return NextResponse.json(
+        { ok: false, error: 'تعذر تحميل مؤشرات لوحة الإدارة' },
+        { status: 500 }
+      );
     }
 
-    const admin = createAdminClient();
-    const [{ engines, packages, multipliers, dailyPromptLimit }, profilesRes, txRes, vouchersRes] =
-      await Promise.all([
-        loadEconomyConfig(),
-        admin
-          .from('profiles')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(500),
-        admin
-          .from('transactions')
-          .select('id, user_id, type, credits_delta, api_cost_usd, revenue_usd, engine_slug, description_ar, created_at')
-          .order('created_at', { ascending: false })
-          .limit(2000),
-        admin
-          .from('vouchers')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(300),
-      ]);
+    const profileList = profiles ?? [];
+    const totalUsers = profileList.length;
+    const newUsersInPeriod = sinceIso
+      ? profileList.filter((p) => String(p.created_at) >= sinceIso).length
+      : totalUsers;
+    const totalUnspentCreditsLiability = profileList
+      .filter((p) => p.role !== 'admin')
+      .reduce((sum, p) => sum + Math.max(0, Number(p.credits_balance ?? 0)), 0);
 
-    const profiles = (profilesRes.data ?? []) as Array<Record<string, unknown>>;
-    const transactions = (txRes.data ?? []) as Array<Record<string, unknown>>;
-    const vouchers = (vouchersRes.data ?? []) as Array<Record<string, unknown>>;
+    let revenueUsd = 0;
+    let apiCostUsd = 0;
 
-    // Compute generation counts per user & KPI aggregates
-    const genCountByUser = new Map<string, number>();
-    let totalRevenueUsd = 0;
-    let totalApiCostUsd = 0;
+    const engineMap = new Map<
+      string,
+      { id: 'flux-3-klein' | 'flux-3' | 'nano-banana-pro'; name: string; generations: number; creditsSpent: number; apiCostUsd: number }
+    >();
+    for (const eng of CANONICAL_ENGINES) {
+      engineMap.set(eng.id, {
+        id: eng.id,
+        name: eng.name,
+        generations: 0,
+        creditsSpent: 0,
+        apiCostUsd: 0,
+      });
+    }
 
-    for (const tx of transactions) {
-      totalRevenueUsd += Number(tx.revenue_usd ?? 0);
-      totalApiCostUsd += Number(tx.api_cost_usd ?? 0);
-      if (tx.type === 'generation_spend' && tx.user_id) {
-        const uid = String(tx.user_id);
-        genCountByUser.set(uid, (genCountByUser.get(uid) ?? 0) + 1);
+    for (const tx of transactions ?? []) {
+      const type = String(tx.type);
+      const rev = Number(tx.revenue_amount ?? 0);
+      const apiCost = Number(tx.api_cost_usd ?? 0);
+      const delta = Number(tx.credits_delta ?? 0);
+
+      if (type === 'voucher_redemption') {
+        revenueUsd += rev;
+      }
+
+      if (type === 'generation_deduction' || type === 'generation_refund') {
+        apiCostUsd += apiCost;
+
+        const engId = typeof tx.engine_id === 'string' ? tx.engine_id : null;
+        if (engId && engineMap.has(engId)) {
+          const entry = engineMap.get(engId)!;
+          entry.generations += type === 'generation_deduction' ? 1 : -1;
+          entry.creditsSpent += -delta;
+          entry.apiCostUsd += apiCost;
+        }
       }
     }
 
-    const netProfitUsd = totalRevenueUsd - totalApiCostUsd;
-    const netMarginPct =
-      totalRevenueUsd > 0 ? (netProfitUsd / totalRevenueUsd) * 100 : 0;
+    revenueUsd = Number(Math.max(0, revenueUsd).toFixed(2));
+    apiCostUsd = Number(Math.max(0, apiCostUsd).toFixed(4));
+    const netProfitUsd = Number((revenueUsd - apiCostUsd).toFixed(2));
+    const profitMarginPct =
+      revenueUsd > 0 ? Number(((netProfitUsd / revenueUsd) * 100).toFixed(1)) : 0;
 
-    const profileById = new Map<string, Record<string, unknown>>();
-    let totalOutstandingCredits = 0;
-    const students = profiles.map((p) => {
-      const id = String(p.id);
-      profileById.set(id, p);
-      const balance = Number(p.credits_balance ?? 0);
-      totalOutstandingCredits += balance;
-      return {
-        id,
-        full_name: String(p.full_name ?? ''),
-        email: String(p.email ?? ''),
-        whatsapp: String(p.whatsapp ?? ''),
-        credits_balance: balance,
-        role: String(p.role ?? 'student'),
-        total_generations: genCountByUser.get(id) ?? 0,
-        created_at: String(p.created_at ?? ''),
-      };
-    });
-
-    const formattedVouchers = vouchers.map((v) => {
-      const redeemedById = v.redeemed_by ? String(v.redeemed_by) : null;
-      const redeemer = redeemedById ? profileById.get(redeemedById) : null;
-      return {
-        id: String(v.id),
-        code: String(v.code),
-        credits_amount: Number(v.credits_amount ?? 0),
-        price_paid_usd: Number(v.price_paid_usd ?? 0),
-        package_slug: v.package_slug ? String(v.package_slug) : null,
-        status: String(v.status ?? 'active'),
-        redeemed_by: redeemedById,
-        redeemed_by_name: redeemer
-          ? String(redeemer.full_name || redeemer.email || '')
-          : null,
-        redeemed_at: v.redeemed_at ? String(v.redeemed_at) : null,
-        created_at: String(v.created_at ?? ''),
-      };
-    });
+    const engines = Array.from(engineMap.values()).map((e) => ({
+      ...e,
+      generations: Math.max(0, e.generations),
+      creditsSpent: Math.max(0, e.creditsSpent),
+      apiCostUsd: Number(Math.max(0, e.apiCostUsd).toFixed(4)),
+    }));
 
     return NextResponse.json({
       ok: true,
-      kpis: {
-        totalRevenueUsd: Number(totalRevenueUsd.toFixed(2)),
-        totalApiCostUsd: Number(totalApiCostUsd.toFixed(4)),
-        netProfitUsd: Number(netProfitUsd.toFixed(2)),
-        netMarginPct: Number(netMarginPct.toFixed(1)),
-        totalStudents: students.length,
-        totalOutstandingCredits,
-      },
-      students,
-      vouchers: formattedVouchers,
+      period,
+      revenueUsd,
+      apiCostUsd,
+      netProfitUsd,
+      profitMarginPct,
+      totalUsers,
+      newUsersInPeriod,
+      totalUnspentCreditsLiability,
       engines,
-      packages,
-      multipliers,
-      dailyPromptLimit,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : 'Unexpected server error',
-      },
+      { ok: false, error: 'حدث خطأ أثناء تحميل الإحصائيات' },
       { status: 500 }
     );
   }

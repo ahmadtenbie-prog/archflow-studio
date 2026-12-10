@@ -16,17 +16,12 @@ import {
   type ServerAiEngine,
 } from '@/lib/ai/engines';
 import {
-  IMAGE_GENERATE_CREDITS,
-  commit_credits,
-  refund_credits,
-  reserve_credits,
-} from '@/lib/ai/billingGuard';
-import { loadEconomyConfig } from '@/lib/server/creditEconomy';
-import {
-  calculateGenerationCredits,
-  getResolutionMultiplier,
-  resolveEngineSlug,
-} from '@/lib/credits/economy';
+  deductForGeneration,
+  linkTaskIdToTransaction,
+  normalizeCanonicalEngineId,
+  normalizeCanonicalResolution,
+  refundGenerationByReference,
+} from '@/lib/credits/guard';
 
 export const maxDuration = 120;
 
@@ -111,6 +106,7 @@ interface GenerateRequestBody {
   workflowId?: string;
   idempotencyKey?: string;
   resolution?: string;
+  batchCount?: number;
   structureStrength?: number;
   styleAdherence?: number;
   seed?: number | null;
@@ -127,23 +123,48 @@ function sanitizeSeed(value: unknown): number | undefined {
 }
 
 export async function GET() {
-  const { multipliers, engines } = await loadEconomyConfig();
-  const flux3 = engines.find((e) => e.slug === 'flux-3');
-  return NextResponse.json({
-    ok: true,
-    credits: flux3?.credit_cost ?? 4,
-    multipliers,
-    engines,
-  });
+  const supabase = await createClient();
+  try {
+    const [{ data: engines }, { data: multRows }] = await Promise.all([
+      supabase
+        .from('engines')
+        .select('id, display_name, credit_cost, is_active, sort_order')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
+      supabase.from('resolution_multipliers').select('resolution, multiplier'),
+    ]);
+
+    const multipliers: Record<string, number> = { '1K': 1.0, '2K': 1.5, '4K': 2.0 };
+    for (const row of multRows ?? []) {
+      const res = String(row.resolution ?? '');
+      const mult = Number(row.multiplier);
+      if (res && Number.isFinite(mult) && mult > 0) {
+        multipliers[res] = mult;
+      }
+    }
+
+    const flux3 = (engines ?? []).find((e) => e.id === 'flux-3');
+    return NextResponse.json({
+      ok: true,
+      credits: flux3?.credit_cost ?? 4,
+      multipliers,
+      engines: engines ?? [],
+    });
+  } catch {
+    return NextResponse.json({
+      ok: true,
+      credits: 4,
+      multipliers: { '1K': 1.0, '2K': 1.5, '4K': 2.0 },
+      engines: [],
+    });
+  }
 }
 
 export async function POST(request: Request) {
-  let jobId: string | null = null;
   let deductedUserId: string | null = null;
+  let referenceId: string | null = null;
+  let deductionTxId: string | null = null;
   let deductedCredits = 0;
-  let deductedEngineSlug = 'flux-3';
-  let deductedModelName = 'Flux 3';
-  let usedUnifiedRpc = false;
 
   try {
     const supabase = await createClient();
@@ -296,94 +317,79 @@ export async function POST(request: Request) {
       );
     }
 
-    const { engines: economyEngines, multipliers } = await loadEconomyConfig();
-    const resolvedSlug = resolveEngineSlug(
-      activeEngine ? activeEngine.name : model,
-      engineId
-    );
-    const economyEngine = economyEngines.find((e) => e.slug === resolvedSlug);
+    // Security: derive canonical engine slug strictly from the exact execution branch
+    // (never trust an arbitrary unmatched body.engineId to downgrade credit cost).
+    const resolvedSlug = activeEngine
+      ? normalizeCanonicalEngineId(activeEngine.name)
+      : isNanoBanana || isNanoBananaPro
+        ? 'nano-banana-pro'
+        : isFlux3Klein
+          ? 'flux-3-klein'
+          : 'flux-3';
+    const effectiveResolution = normalizeCanonicalResolution(body.resolution);
+    const effectiveBatchCount =
+      typeof body.batchCount === 'number' && Number.isFinite(body.batchCount)
+        ? Math.min(4, Math.max(1, Math.floor(body.batchCount)))
+        : 1;
 
-    const baseCredits = activeEngine
-      ? activeEngine.credit_cost
-      : economyEngine
-      ? economyEngine.credit_cost
-      : isFlux3Klein
-      ? 1
-      : isNanoBananaPro || isNanoBanana
-      ? 12
-      : 4;
+    // Generate server-side idempotency correlation key before deduction
+    const serverReferenceId = crypto.randomUUID();
 
-    const effectiveResolution = ['1K', '2K', '4K'].includes(
-      (body.resolution ?? '').toUpperCase()
-    )
-      ? (body.resolution ?? '1K').toUpperCase()
-      : '1K';
-    const resMult = getResolutionMultiplier(effectiveResolution, multipliers);
-    const creditCost = calculateGenerationCredits({
-      baseCredits,
-      batchCount: 1,
+    const deduction = await deductForGeneration(supabase, {
+      engineId: resolvedSlug,
+      referenceId: serverReferenceId,
+      batchCount: effectiveBatchCount,
       resolution: effectiveResolution,
-      multipliers,
     });
-    const apiCostUsd = Number(
-      ((economyEngine?.api_cost_usd ?? 0.037) * resMult).toFixed(4)
-    );
 
-    deductedUserId = user.id;
-    deductedCredits = creditCost;
-    deductedEngineSlug = resolvedSlug;
-    deductedModelName = activeEngine ? activeEngine.name : model;
-
-    let remainingCreditsAfterDeduct: number | null = null;
-    const { data: newBalanceData, error: deductErr } = await admin.rpc(
-      'deduct_credits_for_generation',
-      {
-        p_user_id: user.id,
-        p_engine_slug: resolvedSlug,
-        p_credits_cost: creditCost,
-        p_api_cost_usd: apiCostUsd,
-        p_desc: `توليد صورة (${deductedModelName} • ${effectiveResolution})`,
+    if (!deduction.ok) {
+      if (deduction.error_code === 'INSUFFICIENT_CREDITS') {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: 'INSUFFICIENT_CREDITS',
+            required: deduction.required,
+            balance: deduction.balance,
+            error: 'رصيدك غير كافٍ لهذه العملية',
+          },
+          { status: 402 }
+        );
       }
-    );
-
-    if (!deductErr && typeof newBalanceData === 'number') {
-      usedUnifiedRpc = true;
-      remainingCreditsAfterDeduct = newBalanceData;
-    } else if (deductErr?.message?.includes('INSUFFICIENT_CREDITS')) {
+      if (deduction.error_code === 'ACCOUNT_SUSPENDED') {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: 'ACCOUNT_SUSPENDED',
+            error: 'تم تعليق حسابك حالياً، يرجى التواصل مع الإدارة',
+          },
+          { status: 403 }
+        );
+      }
+      if (deduction.error_code === 'ENGINE_UNAVAILABLE') {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: 'ENGINE_UNAVAILABLE',
+            error: 'هذا المحرك غير متاح حالياً',
+          },
+          { status: 400 }
+        );
+      }
       return NextResponse.json(
         {
           ok: false,
-          error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} كريديت)`,
+          errorCode: deduction.error_code ?? 'DEDUCTION_FAILED',
+          error: 'تعذر خصم الكريديت لبدء التوليد',
         },
-        { status: 402 }
+        { status: 500 }
       );
-    } else {
-      // Fallback to legacy reserve_credits_atomic if credit_system.sql is not yet applied
-      const idempotencyKey =
-        body.idempotencyKey?.trim() ||
-        `generate:${user.id}:${crypto.randomUUID()}`;
-      try {
-        jobId = await reserve_credits({
-          userId: user.id,
-          credits: creditCost || IMAGE_GENERATE_CREDITS,
-          provider: 'runninghub',
-          model: deductedModelName,
-          idempotencyKey,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'تعذر حجز الرصيد';
-        if (msg === 'INSUFFICIENT_CREDITS') {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: `رصيدك غير كافٍ (التوليد يتطلب ${creditCost} كريديت)`,
-            },
-            { status: 402 }
-          );
-        }
-        return NextResponse.json({ ok: false, error: msg }, { status: 500 });
-      }
     }
+
+    deductedUserId = user.id;
+    referenceId = serverReferenceId;
+    deductionTxId = deduction.transaction_id ?? null;
+    deductedCredits = deduction.deducted ?? 0;
+    const remainingCreditsAfterDeduct = deduction.balance_after ?? 0;
 
     let rhResult: { taskId: string; imageUrl: string };
 
@@ -496,18 +502,12 @@ export async function POST(request: Request) {
       });
     }
 
-    if (jobId) {
-      await commit_credits({ jobId, outputUrl: rhResult.imageUrl });
-    }
-
-    let remainingCredits = remainingCreditsAfterDeduct ?? 0;
-    if (remainingCreditsAfterDeduct == null) {
-      const { data: wallet } = await admin
-        .from('wallets')
-        .select('available_credits')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      remainingCredits = wallet?.available_credits ?? 0;
+    // Map RunningHub taskId <-> server referenceId on the deduction ledger row
+    if (deductionTxId && rhResult.taskId) {
+      await linkTaskIdToTransaction(admin, {
+        transactionId: deductionTxId,
+        taskId: rhResult.taskId,
+      });
     }
 
     return NextResponse.json({
@@ -515,36 +515,44 @@ export async function POST(request: Request) {
       mode: 'live',
       provider: 'runninghub',
       imageUrl: rhResult.imageUrl,
-      remainingCredits,
-      creditsUsed: creditCost,
-      jobId,
+      taskId: rhResult.taskId,
+      referenceId,
+      remainingCredits: remainingCreditsAfterDeduct,
+      creditsUsed: deductedCredits,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'فشل توليد الصورة';
     let refunded = false;
-    if (usedUnifiedRpc && deductedUserId && deductedCredits > 0) {
+    let creditsRestored = 0;
+    let remainingCredits: number | undefined;
+
+    if (deductedUserId && referenceId) {
       try {
         const admin = createAdminClient();
-        await admin.rpc('refund_failed_generation', {
-          p_user_id: deductedUserId,
-          p_engine_slug: deductedEngineSlug,
-          p_credits_cost: deductedCredits,
-          p_desc: `استرداد تلقائي لفشل التوليد (${deductedModelName}): ${msg.slice(0, 120)}`,
+        const refundRes = await refundGenerationByReference(admin, {
+          userId: deductedUserId,
+          referenceId,
+          reason: msg.slice(0, 240),
         });
-        refunded = true;
+        if (refundRes.ok) {
+          refunded = true;
+          creditsRestored = refundRes.credits_restored ?? deductedCredits;
+          remainingCredits = refundRes.balance_after;
+        }
       } catch {
         // ignore refund error
       }
-    } else if (jobId) {
-      await refund_credits({ jobId, error: msg }).catch(() => {});
-      refunded = true;
     }
+
     return NextResponse.json(
       {
         ok: false,
         provider: 'runninghub',
         error: msg,
+        referenceId,
         refunded,
+        creditsRestored,
+        remainingCredits,
       },
       { status: 500 }
     );

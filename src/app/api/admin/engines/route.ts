@@ -1,139 +1,171 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
-import { createAdminClient, isAdminEmail } from '@/lib/supabase/admin';
+import { requireAdmin } from '@/lib/server/adminGuard';
 
-async function requireAdmin() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user) {
-    return { error: NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 }) };
-  }
-  if (!isAdminEmail(user.email)) {
-    return { error: NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 }) };
-  }
-  return { user };
-}
+const CREDIT_VALUE_USD = 0.01;
 
 export async function GET() {
-  const auth = await requireAdmin();
-  if ('error' in auth) return auth.error;
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard.response;
 
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from('ai_engines')
-    .select('*')
-    .order('is_pinned', { ascending: false })
-    .order('created_at', { ascending: false });
+  try {
+    const [{ data: engineRows, error: eErr }, { data: multRows, error: mErr }] =
+      await Promise.all([
+        guard.admin
+          .from('engines')
+          .select('id, display_name, credit_cost, api_cost_usd, is_active, sort_order')
+          .order('sort_order', { ascending: true }),
+        guard.admin
+          .from('resolution_multipliers')
+          .select('resolution, multiplier'),
+      ]);
 
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  }
-  return NextResponse.json({ ok: true, engines: data ?? [] });
-}
+    if (eErr || mErr) {
+      return NextResponse.json(
+        { ok: false, error: 'تعذر تحميل إعدادات المحركات والمضاعفات' },
+        { status: 500 }
+      );
+    }
 
-export async function POST(request: Request) {
-  const auth = await requireAdmin();
-  if ('error' in auth) return auth.error;
+    const engines = (engineRows ?? []).map((row) => ({
+      id: String(row.id) as 'flux-3-klein' | 'flux-3' | 'nano-banana-pro',
+      displayName: String(row.display_name),
+      creditCost: Math.max(1, Number(row.credit_cost ?? 1)),
+      apiCostUsd: Math.max(0, Number(row.api_cost_usd ?? 0)),
+      isActive: Boolean(row.is_active),
+    }));
 
-  const body = (await request.json().catch(() => ({}))) as {
-    name?: string;
-    description?: string;
-    category?: string;
-    mode?: string;
-    endpoint_url?: string;
-    endpointUrl?: string;
-    app_id?: string;
-    image_node_id?: string;
-    prompt_node_id?: string;
-    style_node_id?: string;
-    credit_cost?: number;
-    sort_order?: number;
-    is_active?: boolean;
-    show_on_home?: boolean;
-    preview_image_url?: string;
-    default_prompt?: string;
-    source_url?: string;
-    cost_usd?: number;
-    is_pinned?: boolean;
-  };
+    const multipliers: Record<'1K' | '2K' | '4K', number> = {
+      '1K': 1.0,
+      '2K': 1.5,
+      '4K': 2.0,
+    };
+    for (const row of multRows ?? []) {
+      const res = String(row.resolution);
+      if (res === '1K' || res === '2K' || res === '4K') {
+        multipliers[res] = Number(row.multiplier ?? multipliers[res]);
+      }
+    }
 
-  const name = body.name?.trim();
-  const endpointUrl = (body.endpoint_url ?? body.endpointUrl ?? '').trim();
-  const appId = body.app_id?.trim() || '';
-  const mode = body.mode === 'text-to-image' ? 'text-to-image' : 'image-to-image';
-  const category =
-    body.category === 'relight' || body.category === 'upscale'
-      ? body.category
-      : 'generate';
-  const creditCost = Math.max(1, Math.floor(Number(body.credit_cost ?? 7)));
-  const parsedSort = Number(body.sort_order ?? 100);
-  const sortOrder = Number.isFinite(parsedSort) ? Math.floor(parsedSort) : 100;
-  const parsedCostUsd = Number(body.cost_usd ?? 0.07);
-  const costUsd =
-    Number.isFinite(parsedCostUsd) && parsedCostUsd >= 0
-      ? Number(parsedCostUsd.toFixed(4))
-      : 0.07;
-
-  if (!name || (!endpointUrl && !appId)) {
+    return NextResponse.json({ ok: true, engines, multipliers });
+  } catch {
     return NextResponse.json(
-      { ok: false, error: 'اسم المحرك ورابط API (أو App ID) مطلوبان' },
-      { status: 400 }
+      { ok: false, error: 'حدث خطأ أثناء تحميل المحركات' },
+      { status: 500 }
     );
   }
+}
 
-  if (endpointUrl) {
-    try {
-      const parsed = new URL(endpointUrl);
-      if (
-        parsed.protocol !== 'https:' ||
-        !parsed.hostname.endsWith('runninghub.ai') &&
-          !parsed.hostname.endsWith('runninghub.cn')
-      ) {
+export async function PATCH(request: Request) {
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard.response;
+
+  try {
+    const body = (await request.json().catch(() => ({}))) as {
+      type?: 'engine' | 'multipliers';
+      id?: string;
+      creditCost?: number;
+      apiCostUsd?: number;
+      isActive?: boolean;
+      multipliers?: Partial<Record<'1K' | '2K' | '4K', number>>;
+    };
+
+    if (body.type === 'engine') {
+      const id = (body.id ?? '').trim();
+      const creditCost = Math.floor(Number(body.creditCost ?? 0));
+      const apiCostUsd = Number(body.apiCostUsd ?? 0);
+      const isActive = Boolean(body.isActive);
+
+      if (!id || !Number.isFinite(creditCost) || creditCost < 1) {
         return NextResponse.json(
-          { ok: false, error: 'يجب أن يكون رابط API من نطاق runninghub.ai أو runninghub.cn عبر HTTPS' },
+          { ok: false, error: 'يجب أن تكون تكلفة المحرك 1 كريديت على الأقل' },
           { status: 400 }
         );
       }
-    } catch {
-      return NextResponse.json(
-        { ok: false, error: 'رابط API الرسمي غير صالح' },
-        { status: 400 }
-      );
+
+      if (!Number.isFinite(apiCostUsd) || apiCostUsd < 0) {
+        return NextResponse.json(
+          { ok: false, error: 'تكلفة API يجب أن تكون قيمة صالحة غير سالبة' },
+          { status: 400 }
+        );
+      }
+
+      // Enforce 1 Credit = $0.01 API cost safety rule (never price below API cost)
+      const minSafeCredits = Math.max(1, Math.ceil(apiCostUsd / CREDIT_VALUE_USD));
+      if (creditCost * CREDIT_VALUE_USD + 1e-9 < apiCostUsd) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `قاعدة الأمان (1 كريديت = $0.01): يجب ألا تقل تكلفة المحرك عن ${minSafeCredits} كريديت لتغطية تكلفة API ($${apiCostUsd.toFixed(4)})`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const { data, error } = await guard.admin
+        .from('engines')
+        .update({
+          credit_cost: creditCost,
+          api_cost_usd: Number(apiCostUsd.toFixed(4)),
+          is_active: isActive,
+        })
+        .eq('id', id)
+        .select('id, display_name, credit_cost, api_cost_usd, is_active')
+        .maybeSingle();
+
+      if (error || !data) {
+        return NextResponse.json(
+          { ok: false, error: 'تعذر تحديث إعدادات المحرك' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        engine: {
+          id: String(data.id),
+          displayName: String(data.display_name),
+          creditCost: Number(data.credit_cost),
+          apiCostUsd: Number(data.api_cost_usd),
+          isActive: Boolean(data.is_active),
+        },
+      });
     }
+
+    if (body.type === 'multipliers' && body.multipliers) {
+      const keys: Array<'1K' | '2K' | '4K'> = ['1K', '2K', '4K'];
+      const rows = keys.map((res) => {
+        const val = Number(body.multipliers?.[res]);
+        if (!Number.isFinite(val) || val < 0.5 || val > 5) {
+          throw new Error(`قيمة مضاعف الدقة ${res} يجب أن تكون بين 0.5 و 5.0`);
+        }
+        return { resolution: res, multiplier: Number(val.toFixed(2)) };
+      });
+
+      const { error } = await guard.admin
+        .from('resolution_multipliers')
+        .upsert(rows, { onConflict: 'resolution' });
+
+      if (error) {
+        return NextResponse.json(
+          { ok: false, error: 'تعذر حفظ مضاعفات الدقة' },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({ ok: true, multipliers: body.multipliers });
+    }
+
+    return NextResponse.json(
+      { ok: false, error: 'نوع التحديث غير مدعوم' },
+      { status: 400 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : 'حدث خطأ أثناء الحفظ',
+      },
+      { status: 400 }
+    );
   }
-
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from('ai_engines')
-    .insert({
-      name,
-      description: body.description?.trim() || null,
-      category,
-      mode,
-      endpoint_url: endpointUrl || null,
-      app_id: appId || null,
-      image_node_id: body.image_node_id?.trim() || null,
-      prompt_node_id: body.prompt_node_id?.trim() || null,
-      style_node_id: body.style_node_id?.trim() || null,
-      credit_cost: creditCost,
-      sort_order: sortOrder,
-      show_on_home: body.show_on_home !== false,
-      preview_image_url: body.preview_image_url?.trim() || null,
-      default_prompt: body.default_prompt?.trim() || null,
-      source_url: body.source_url?.trim() || endpointUrl || null,
-      cost_usd: costUsd,
-      is_active: body.is_active !== false,
-      is_pinned: Boolean(body.is_pinned),
-    })
-    .select('*')
-    .single();
-
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-  }
-
-  return NextResponse.json({ ok: true, engine: data });
 }

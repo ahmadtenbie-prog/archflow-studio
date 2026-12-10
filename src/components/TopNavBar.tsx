@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useWorkflowStore } from '@/store/workflowStore';
 import { useAuthStore } from '@/store/authStore';
-import { CreditBalancePopover } from './CreditBalancePopover';
+import { StudioUserHud } from './studio/StudioUserHud';
 
 interface TopNavBarProps {
   onOpenGroupModal: () => void;
@@ -36,7 +36,6 @@ export function TopNavBar({
   onOpenTemplates,
   onOpenShare,
   onOpenApiSettings,
-  onOpenRedeem,
   onAutoLayout,
 }: TopNavBarProps) {
   const setView = useWorkflowStore((s) => s.setView);
@@ -45,7 +44,6 @@ export function TopNavBar({
   const saveStatus = useWorkflowStore((s) => s.saveStatus);
   const theme = useWorkflowStore((s) => s.theme);
   const toggleTheme = useWorkflowStore((s) => s.toggleTheme);
-  const credits = useWorkflowStore((s) => s.credits);
   const isStructureLocked = useWorkflowStore((s) => s.isStructureLocked);
   const toggleStructureLock = useWorkflowStore((s) => s.toggleStructureLock);
   const runAll = useWorkflowStore((s) => s.runAll);
@@ -53,8 +51,6 @@ export function TopNavBar({
   const nodes = useWorkflowStore((s) => s.nodes);
   const duplicateBranch = useWorkflowStore((s) => s.duplicateBranch);
 
-  const authUser = useAuthStore((s) => s.user);
-  const availableCredits = useAuthStore((s) => s.availableCredits);
   const isAdmin = useAuthStore((s) => s.isAdmin);
 
   const [moreOpen, setMoreOpen] = useState(false);
@@ -74,8 +70,6 @@ export function TopNavBar({
   const selectedNodeIds = nodes
     .filter((n) => n.selected && n.type !== 'groupNode')
     .map((n) => n.id);
-
-  const displayCredits = authUser ? availableCredits : credits;
 
   return (
     <header
@@ -242,12 +236,9 @@ export function TopNavBar({
         </div>
       </div>
 
-      {/* Left (RTL End): Interactive Credit Balance Popover + Theme Toggle + Run All */}
+      {/* Left (RTL End): Studio User HUD (Balance Pill + User Menu) + Theme Toggle + Run All */}
       <div className="flex items-center gap-2">
-        <CreditBalancePopover
-          onOpenTopUp={onOpenRedeem}
-          fallbackCredits={displayCredits}
-        />
+        <StudioUserHud />
 
         <button
           type="button"

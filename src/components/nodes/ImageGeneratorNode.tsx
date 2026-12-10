@@ -25,11 +25,11 @@ import type { PublicAiEngine } from '@/lib/ai/engines';
 import { compressImageToObjectUrl } from '@/lib/imageCompression';
 import { useServerCreditCost } from '@/lib/useServerCreditCost';
 import { useWorkflowStore } from '@/store/workflowStore';
-import { useAuthStore } from '@/store/authStore';
 import {
-  calculateGenerationCredits,
-  getBaseCreditsForModel,
-} from '@/lib/credits/economy';
+  computeLiveRenderCost,
+  resolveEngineBaseCost,
+  useStudioHudStore,
+} from '@/store/studioHudStore';
 import { TypedHandle } from './TypedHandle';
 import {
   AdvancedPopover,
@@ -85,13 +85,21 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const showToast = useWorkflowStore((s) => s.showToast);
   const apiSettings = useWorkflowStore((s) => s.apiSettings);
   const upstreamText = useWorkflowStore((s) => s.getUpstreamText(id, 'text-in'));
-  const refreshWallet = useAuthStore((s) => s.refreshWallet);
-  const availableCredits = useAuthStore((s) => s.availableCredits);
-  const economyEngines = useAuthStore((s) => s.economyEngines);
-  const multipliers = useAuthStore((s) => s.multipliers);
-  const remainingPromptUses = useAuthStore((s) => s.remainingPromptUses);
-  const dailyPromptLimit = useAuthStore((s) => s.dailyPromptLimit);
-  const setRemainingPromptUses = useAuthStore((s) => s.setRemainingPromptUses);
+  const hudCreditsBalance = useStudioHudStore((s) => s.creditsBalance);
+  const hudEngines = useStudioHudStore((s) => s.engines);
+  const hudMultipliers = useStudioHudStore((s) => s.resolutionMultipliers);
+  const hudPromptUsed = useStudioHudStore((s) => s.promptExtractorUsed);
+  const hudPromptLimit = useStudioHudStore((s) => s.promptExtractorLimit);
+  const syncCreditsBalance = useStudioHudStore((s) => s.syncCreditsBalance);
+  const syncPromptExtractorUsage = useStudioHudStore(
+    (s) => s.syncPromptExtractorUsage
+  );
+  const triggerInsufficientCreditsToast = useStudioHudStore(
+    (s) => s.triggerInsufficientCreditsToast
+  );
+  const triggerAutoRefundToast = useStudioHudStore(
+    (s) => s.triggerAutoRefundToast
+  );
   const { cost: unitCost } = useServerCreditCost('/api/generate', IMAGE_GENERATE_CREDITS);
 
   const [dynamicEngines, setDynamicEngines] = useState<PublicAiEngine[]>([]);
@@ -133,23 +141,25 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
   const promptValue = data.prompt ?? upstreamText ?? '';
   const followsUpstream = data.prompt == null && !!upstreamText;
   const running = data.status === 'running';
-  const baseEngineCredits =
-    data.engineCost ?? getBaseCreditsForModel(data.engineName || data.model, economyEngines);
-  const effectiveUnitCost = calculateGenerationCredits({
-    baseCredits: baseEngineCredits,
+  const baseEngineCredits = resolveEngineBaseCost(
+    data.engineName || data.model,
+    data.engineCost,
+    hudEngines
+  );
+  const effectiveUnitCost = computeLiveRenderCost({
+    baseCost: baseEngineCredits,
     batchCount: 1,
     resolution,
-    multipliers,
+    multipliers: hudMultipliers,
   });
-  const totalCost = calculateGenerationCredits({
-    baseCredits: baseEngineCredits,
-    batchCount,
-    resolution,
-    multipliers,
-  });
+  // Exact sum deducted across sequential single-image requests (preserves per-image partial refunds)
+  const totalCost = batchCount * effectiveUnitCost;
   const remainingImagesCount = Math.floor(
-    Math.max(0, availableCredits) / Math.max(1, effectiveUnitCost)
+    Math.max(0, hudCreditsBalance) / Math.max(1, effectiveUnitCost)
   );
+  const hasEnoughCredits = hudCreditsBalance >= totalCost;
+  const remainingPromptUses = Math.max(0, hudPromptLimit - hudPromptUsed);
+  const dailyPromptLimit = hudPromptLimit;
   const { w: ratioW, h: ratioH } = ratioDims(aspectRatio);
 
   const allImageItems = useMemo(() => {
@@ -290,9 +300,18 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         ok?: boolean;
         prompt?: string;
         error?: string;
+        errorCode?: string;
         creditsUsed?: number;
+        usedToday?: number;
+        dailyLimit?: number;
         remainingToday?: number;
       };
+      if (typeof json.usedToday === 'number') {
+        syncPromptExtractorUsage(json.usedToday, json.dailyLimit);
+      } else if (typeof json.remainingToday === 'number') {
+        const limit = json.dailyLimit ?? dailyPromptLimit;
+        syncPromptExtractorUsage(Math.max(0, limit - json.remainingToday), limit);
+      }
       if (!res.ok || !json.ok || !json.prompt) {
         showToast(json.error || 'تعذر توليد البرومبت من الصورة', 'error');
         return;
@@ -300,13 +319,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       updateNodeData(id, { prompt: json.prompt });
       setVisionOpen(false);
       setVisionInstruction('');
-      if (typeof json.remainingToday === 'number') {
-        setRemainingPromptUses(json.remainingToday, dailyPromptLimit);
-      }
       showToast('تم كتابة البرومبت المعماري بنجاح', 'success');
-      if (json.creditsUsed && json.creditsUsed > 0) {
-        await refreshWallet();
-      }
     } catch {
       showToast('تعذر الاتصال بالخادم لتوليد البرومبت', 'error');
     } finally {
@@ -330,6 +343,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
         refImageUrl: imageUrls[0] ?? null,
         imageUrls,
         resolution,
+        batchCount: 1,
         structureStrength: data.structureStrength,
         styleAdherence: data.styleAdherence,
         seed,
@@ -340,12 +354,35 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       ok?: boolean;
       imageUrl?: string;
       creditsUsed?: number;
+      remainingCredits?: number;
+      balance?: number;
       error?: string;
+      errorCode?: string;
       refunded?: boolean;
+      creditsRestored?: number;
     };
+
+    if (typeof json.remainingCredits === 'number') {
+      syncCreditsBalance(json.remainingCredits);
+    } else if (typeof json.balance === 'number') {
+      syncCreditsBalance(json.balance);
+    }
+
+    if (res.status === 402 || json.errorCode === 'INSUFFICIENT_CREDITS') {
+      triggerInsufficientCreditsToast();
+      throw new Error(json.error || 'رصيدك غير كافٍ لهذه العملية');
+    }
+
     if (!res.ok || !json.ok || !json.imageUrl) {
+      if (json.refunded) {
+        triggerAutoRefundToast(json.creditsRestored ?? effectiveUnitCost);
+      }
       const base = json.error || 'تعذر توليد الصورة';
-      throw new Error(json.refunded ? `${base} — تم استرداد النقاط المحجوزة دون نقصان` : base);
+      throw new Error(
+        json.refunded
+          ? `${base} — تم استرجاع ${json.creditsRestored ?? effectiveUnitCost} كريديت تلقائياً`
+          : base
+      );
     }
     return { imageUrl: json.imageUrl, creditsUsed: json.creditsUsed ?? effectiveUnitCost };
   };
@@ -385,7 +422,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       updateNodeData(id, { status: 'completed', progress: 100, creditCost: creditsUsed, errorMessage: null });
       showToast(batchCount > 1 ? `تم توليد ${outputs.length} صور بنجاح` : 'تم توليد الصورة المعمارية بنجاح', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'فشل توليد الصورة — تم استرداد النقاط';
+      const msg = err instanceof Error ? err.message : 'فشل توليد الصورة — تم استرجاع الكريديت';
       updateNodeData(id, {
         status: outputs.length ? 'completed' : 'error',
         progress: outputs.length ? 100 : 0,
@@ -394,7 +431,6 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
       showToast(msg, 'error');
     } finally {
       clearInterval(timer);
-      await refreshWallet();
     }
   };
 
@@ -586,12 +622,40 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                     <Sparkles className="w-3 h-3 text-[#FB923C]" />
                     <span>✨ اكتب البرومبت من الصورة</span>
                   </button>
-                  <span
-                    dir="rtl"
-                    className="px-2 py-0.5 rounded-full bg-black/50 border border-white/15 text-[10px] font-medium text-emerald-300"
-                  >
-                    متبقي {remainingPromptUses}/{dailyPromptLimit} محاولة مجانية اليوم
-                  </span>
+                  <div className="relative group/quota inline-flex">
+                    <span
+                      dir="rtl"
+                      title="يتجدد الرصيد المجاني تلقائياً يومياً الساعة 12:00 منتصف الليل بتوقيت دمشق (Asia/Damascus)"
+                      className={`px-2 py-0.5 rounded-full bg-black/55 border text-[10px] font-medium inline-flex items-center gap-1 cursor-help ${
+                        remainingPromptUses === 0
+                          ? 'border-rose-500/40 text-rose-300'
+                          : remainingPromptUses <= 3
+                            ? 'border-amber-500/40 text-amber-300'
+                            : 'border-emerald-500/35 text-emerald-300'
+                      }`}
+                    >
+                      <span>متبقي</span>
+                      <span dir="ltr" className="font-mono font-bold tabular-nums">
+                        {remainingPromptUses}/{dailyPromptLimit}
+                      </span>
+                      <span>محاولة مجانية اليوم</span>
+                    </span>
+                    <div
+                      dir="rtl"
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 group-hover/quota:opacity-100 transition-opacity absolute bottom-full right-0 mb-1.5 w-56 rounded-xl bg-[#111113]/95 border border-white/15 px-2.5 py-2 text-[10px] leading-relaxed text-zinc-200 shadow-2xl z-50"
+                    >
+                      يتجدد الرصيد المجاني لمستخرج البرومبت يومياً الساعة{' '}
+                      <span dir="ltr" className="font-mono text-[#FB923C]">
+                        12:00 AM
+                      </span>{' '}
+                      بتوقيت دمشق (
+                      <span dir="ltr" className="font-mono text-zinc-400">
+                        Asia/Damascus
+                      </span>
+                      ).
+                    </div>
+                  </div>
                 </div>
                 {followsUpstream && (
                   <span className="text-[10px] text-white/60" dir="rtl">
@@ -759,12 +823,38 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                   <Settings2 className="w-3.5 h-3.5" />
                 </button>
 
-                <span
-                  dir="rtl"
-                  className="px-2 py-0.5 rounded-full bg-black/55 border border-emerald-500/30 text-[10px] font-medium text-emerald-300 whitespace-nowrap"
-                >
-                  يكفي لـ {remainingImagesCount} صورة بهذا الإعداد
-                </span>
+                {hasEnoughCredits ? (
+                  <span
+                    dir="rtl"
+                    className="px-2.5 py-0.5 rounded-full bg-black/60 border border-emerald-500/35 text-[10px] font-medium text-emerald-300 inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <span>التكلفة:</span>
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">
+                      {totalCost}
+                    </span>
+                    <span>كريديت • رصيدك يكفي</span>
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">
+                      {remainingImagesCount}
+                    </span>
+                    <span>صور</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    dir="rtl"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerInsufficientCreditsToast();
+                    }}
+                    className="nodrag px-2.5 py-0.5 rounded-full bg-rose-950/75 border border-rose-500/45 text-[10px] font-semibold text-rose-300 hover:bg-rose-900/75 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span>التكلفة:</span>
+                    <span dir="ltr" className="font-mono font-bold tabular-nums">
+                      {totalCost}
+                    </span>
+                    <span>كريديت • رصيدك غير كافٍ</span>
+                  </button>
+                )}
               </div>
 
               {/* Dynamic Generate Button with Live Credit Cost */}
@@ -802,7 +892,7 @@ export function ImageGeneratorNode({ id, data, selected }: NodeProps<ImageGenera
                 selectedEngineId={data.engineId}
                 dynamicEngines={dynamicEngines}
                 unitCost={unitCost}
-                userCredits={availableCredits}
+                userCredits={hudCreditsBalance}
                 batchCount={batchCount}
                 onSelect={(model, engineId, creditCost, defaultPrompt) => {
                   const shouldAutoFill = !promptValue.trim() && Boolean(defaultPrompt?.trim());
