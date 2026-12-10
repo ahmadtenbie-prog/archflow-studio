@@ -55,6 +55,8 @@ import { TemplatesModal } from './TemplatesModal';
 import { ShareModal } from './ShareModal';
 import { ApiSettingsModal } from './ApiSettingsModal';
 import { RedeemCodeModal } from './RedeemCodeModal';
+import { StudioHudToast } from './studio/StudioHudToast';
+import { StudioWalletModal } from './studio/StudioWalletModal';
 import { useAuthStore } from '@/store/authStore';
 import {
   NodeContextMenu,
@@ -902,6 +904,9 @@ function CanvasInner() {
             </div>
           </div>
         )}
+
+        {/* Studio HUD Actionable Toast (Insufficient Credits 402 & Auto-Refund) */}
+        <StudioHudToast />
       </div>
 
       <SpotlightMenu
@@ -942,6 +947,7 @@ function CanvasInner() {
           onClose={() => setRedeemOpen(false)}
         />
       )}
+      <StudioWalletModal />
       <LightboxModal />
     </div>
   );

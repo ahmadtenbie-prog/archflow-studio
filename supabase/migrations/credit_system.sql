@@ -1,284 +1,506 @@
 -- ============================================================================
--- ArchFlow Studio — Complete Unified Credit Economy Migration
--- File: supabase/migrations/credit_system.sql
--- Safe to run on both fresh databases and existing ArchFlow databases.
+-- ArchFlow Studio — Credit Economy, Membership & Admin Schema (MVP)
+-- Target: Supabase PostgreSQL 15+
+-- Safe to run cleanly in Supabase SQL Editor (idempotent DDL & seeds)
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ----------------------------------------------------------------------------
--- 1. Profiles (extends auth.users)
+-- 0. Shared Utility Trigger: updated_at
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  full_name TEXT NOT NULL DEFAULT '',
-  email TEXT UNIQUE NOT NULL,
-  whatsapp TEXT UNIQUE,
-  credits_balance INTEGER NOT NULL DEFAULT 0 CHECK (credits_balance >= 0),
-  role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
-  daily_prompt_uses INTEGER NOT NULL DEFAULT 0 CHECK (daily_prompt_uses >= 0),
-  last_prompt_reset DATE NOT NULL DEFAULT CURRENT_DATE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- Upgrade existing profiles table if 001_init_credits.sql was already applied
-ALTER TABLE public.profiles
-  ADD COLUMN IF NOT EXISTS whatsapp TEXT,
-  ADD COLUMN IF NOT EXISTS credits_balance INTEGER NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS daily_prompt_uses INTEGER NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS last_prompt_reset DATE NOT NULL DEFAULT CURRENT_DATE;
-
-DO $$
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'profiles_credits_balance_check'
-  ) THEN
-    ALTER TABLE public.profiles
-      ADD CONSTRAINT profiles_credits_balance_check CHECK (credits_balance >= 0);
-  END IF;
-END $$;
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_whatsapp_unique
-  ON public.profiles (whatsapp)
-  WHERE whatsapp IS NOT NULL AND whatsapp <> '';
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
 
 -- ----------------------------------------------------------------------------
--- 2. Claimed WhatsApp Trials (anti-abuse table)
+-- 1. Tables, Constraints & Indexes
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.claimed_whatsapp_trials (
-  whatsapp TEXT PRIMARY KEY,
-  first_user_id UUID,
-  claimed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+
+-- 1.1 profiles (1:1 with auth.users)
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email text NOT NULL,
+  full_name text,
+  role text NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
+  credits_balance integer NOT NULL DEFAULT 0 CHECK (credits_balance >= 0),
+  prompt_extractor_count integer NOT NULL DEFAULT 0 CHECK (prompt_extractor_count >= 0),
+  prompt_extractor_reset_date date NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Damascus')::date),
+  is_suspended boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- ----------------------------------------------------------------------------
--- 3. Engines Table (Unified Credit Pricing & Real API Cost Tracking)
--- ----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_profiles_email_lower
+  ON public.profiles (lower(email));
+
+CREATE INDEX IF NOT EXISTS idx_profiles_role
+  ON public.profiles (role);
+
+DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
+CREATE TRIGGER trg_profiles_updated_at
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+-- 1.2 claimed_email_trials (anti-abuse ledger surviving user deletion)
+CREATE TABLE IF NOT EXISTS public.claimed_email_trials (
+  email_normalized text PRIMARY KEY,
+  first_user_id uuid NOT NULL,
+  claimed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 1.3 engines (config-driven pricing + exact RunningHub API cost tracking)
 CREATE TABLE IF NOT EXISTS public.engines (
-  slug TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  description_ar TEXT NOT NULL DEFAULT '',
-  api_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0 CHECK (api_cost_usd >= 0),
-  credit_cost INTEGER NOT NULL DEFAULT 1 CHECK (credit_cost >= 0),
-  is_active BOOLEAN NOT NULL DEFAULT true,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  id text PRIMARY KEY,
+  display_name text NOT NULL,
+  credit_cost integer NOT NULL CHECK (credit_cost > 0),
+  api_cost_usd numeric(10,4) NOT NULL DEFAULT 0 CHECK (api_cost_usd >= 0),
+  is_active boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.engines (slug, name, description_ar, api_cost_usd, credit_cost, is_active)
-VALUES
-  ('flux-3-klein', 'Flux 3 Klein', 'مسودات سريعة واختبار الأفكار المعمارية الأولية', 0.0070, 1, true),
-  ('flux-3', 'Flux 3', 'رندر معماري واقعي متوازن للكتل والخامات', 0.0370, 4, true),
-  ('nano-banana-pro', 'Nano Banana Pro', 'رندر نهائي احترافي بدقة 4K ودعم حتى 10 صور مرجعية', 0.1200, 12, true),
-  ('extract-prompt', 'استخراج البرومبت من الصورة', 'أداة مجانية (15 محاولة يومياً) لكتابة برومبت معماري إنجليزي من الصورة', 0.0020, 0, true)
-ON CONFLICT (slug) DO UPDATE SET
-  name = EXCLUDED.name,
-  description_ar = EXCLUDED.description_ar,
-  api_cost_usd = EXCLUDED.api_cost_usd,
-  credit_cost = EXCLUDED.credit_cost,
-  updated_at = now();
+DROP TRIGGER IF EXISTS trg_engines_updated_at ON public.engines;
+CREATE TRIGGER trg_engines_updated_at
+  BEFORE UPDATE ON public.engines
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 
--- ----------------------------------------------------------------------------
--- 4. Resolution Multipliers & Economy Settings (Admin-configurable singleton)
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.credit_economy_settings (
-  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  mult_1k NUMERIC(5, 2) NOT NULL DEFAULT 1.00 CHECK (mult_1k > 0),
-  mult_2k NUMERIC(5, 2) NOT NULL DEFAULT 1.50 CHECK (mult_2k > 0),
-  mult_4k NUMERIC(5, 2) NOT NULL DEFAULT 2.00 CHECK (mult_4k > 0),
-  daily_free_prompt_limit INTEGER NOT NULL DEFAULT 15 CHECK (daily_free_prompt_limit >= 0),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+-- 1.4 resolution_multipliers (1K: 1.0, 2K: 1.5, 4K: 2.0)
+CREATE TABLE IF NOT EXISTS public.resolution_multipliers (
+  resolution text PRIMARY KEY CHECK (resolution IN ('1K', '2K', '4K')),
+  multiplier numeric(4,2) NOT NULL CHECK (multiplier > 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.credit_economy_settings (id, mult_1k, mult_2k, mult_4k, daily_free_prompt_limit)
-VALUES (1, 1.00, 1.50, 2.00, 15)
-ON CONFLICT (id) DO NOTHING;
+DROP TRIGGER IF EXISTS trg_resolution_multipliers_updated_at ON public.resolution_multipliers;
+CREATE TRIGGER trg_resolution_multipliers_updated_at
+  BEFORE UPDATE ON public.resolution_multipliers
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 
--- ----------------------------------------------------------------------------
--- 5. Non-Expiring Packages Table
--- ----------------------------------------------------------------------------
+-- 1.5 packages (USD permanent credit bundles)
 CREATE TABLE IF NOT EXISTS public.packages (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  slug TEXT UNIQUE NOT NULL,
-  name_ar TEXT NOT NULL,
-  subtitle_ar TEXT NOT NULL DEFAULT '',
-  base_credits INTEGER NOT NULL CHECK (base_credits > 0),
-  bonus_credits INTEGER NOT NULL DEFAULT 0 CHECK (bonus_credits >= 0),
-  price_usd NUMERIC(10, 2) NOT NULL CHECK (price_usd >= 0),
-  is_popular BOOLEAN NOT NULL DEFAULT false,
-  features_ar JSONB NOT NULL DEFAULT '[]'::jsonb,
-  is_active BOOLEAN NOT NULL DEFAULT true,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug text NOT NULL UNIQUE,
+  name_en text NOT NULL,
+  name_ar text NOT NULL,
+  subtitle_ar text NOT NULL DEFAULT '',
+  base_credits integer NOT NULL CHECK (base_credits > 0),
+  bonus_credits integer NOT NULL DEFAULT 0 CHECK (bonus_credits >= 0),
+  price_usd numeric(10,2) NOT NULL CHECK (price_usd >= 0),
+  currency text NOT NULL DEFAULT 'USD' CHECK (currency = 'USD'),
+  features_ar jsonb NOT NULL DEFAULT '[]'::jsonb,
+  is_popular boolean NOT NULL DEFAULT false,
+  is_active boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-INSERT INTO public.packages (slug, name_ar, subtitle_ar, base_credits, bonus_credits, price_usd, is_popular, features_ar, is_active)
+DROP TRIGGER IF EXISTS trg_packages_updated_at ON public.packages;
+CREATE TRIGGER trg_packages_updated_at
+  BEFORE UPDATE ON public.packages
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+-- 1.6 vouchers (prepaid top-up codes with immutable price/credit snapshots)
+CREATE TABLE IF NOT EXISTS public.vouchers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code text NOT NULL UNIQUE,
+  package_id uuid REFERENCES public.packages(id) ON DELETE RESTRICT,
+  credits_amount integer NOT NULL CHECK (credits_amount > 0),
+  price_snapshot numeric(10,2) NOT NULL CHECK (price_snapshot >= 0),
+  currency text NOT NULL DEFAULT 'USD' CHECK (currency = 'USD'),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'redeemed', 'revoked', 'expired')),
+  redeemed_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  redeemed_at timestamptz,
+  expires_at timestamptz,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  batch_note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vouchers_status
+  ON public.vouchers (status);
+
+CREATE INDEX IF NOT EXISTS idx_vouchers_redeemed_by
+  ON public.vouchers (redeemed_by);
+
+-- 1.7 voucher_redemption_attempts (Postgres-only brute-force rate-limit log)
+CREATE TABLE IF NOT EXISTS public.voucher_redemption_attempts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  attempted_code text NOT NULL,
+  attempted_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_voucher_attempts_user_time
+  ON public.voucher_redemption_attempts (user_id, attempted_at DESC);
+
+-- 1.8 transactions (append-only immutable credit, revenue & API cost ledger)
+CREATE TABLE IF NOT EXISTS public.transactions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  type text NOT NULL CHECK (
+    type IN (
+      'trial_grant',
+      'voucher_redemption',
+      'generation_deduction',
+      'generation_refund',
+      'admin_adjustment'
+    )
+  ),
+  credits_delta integer NOT NULL CHECK (credits_delta <> 0),
+  balance_after integer NOT NULL CHECK (balance_after >= 0),
+  api_cost_usd numeric(10,4) NOT NULL DEFAULT 0,
+  revenue_amount numeric(10,2) NOT NULL DEFAULT 0,
+  currency text NOT NULL DEFAULT 'USD',
+  engine_id text REFERENCES public.engines(id) ON DELETE SET NULL,
+  voucher_id uuid REFERENCES public.vouchers(id) ON DELETE SET NULL,
+  reference_id text,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_user_created
+  ON public.transactions (user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_transactions_type_created
+  ON public.transactions (type, created_at DESC);
+
+-- Database-level idempotency preventing double-deduction or double-refund
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_type_ref
+  ON public.transactions (type, reference_id)
+  WHERE reference_id IS NOT NULL;
+
+-- ----------------------------------------------------------------------------
+-- 2. Seed Data (Engines, Resolution Multipliers, Packages)
+-- ----------------------------------------------------------------------------
+INSERT INTO public.engines (id, display_name, credit_cost, api_cost_usd, is_active, sort_order)
+VALUES
+  ('flux-3-klein', 'Flux 3 Klein', 1, 0.0070, true, 1),
+  ('flux-3', 'Flux 3', 4, 0.0370, true, 2),
+  ('nano-banana-pro', 'Nano Banana Pro', 12, 0.1200, true, 3)
+ON CONFLICT (id) DO UPDATE SET
+  display_name = EXCLUDED.display_name,
+  credit_cost = EXCLUDED.credit_cost,
+  api_cost_usd = EXCLUDED.api_cost_usd,
+  sort_order = EXCLUDED.sort_order;
+
+INSERT INTO public.resolution_multipliers (resolution, multiplier)
+VALUES
+  ('1K', 1.00),
+  ('2K', 1.50),
+  ('4K', 2.00)
+ON CONFLICT (resolution) DO UPDATE SET
+  multiplier = EXCLUDED.multiplier;
+
+INSERT INTO public.packages (
+  slug,
+  name_en,
+  name_ar,
+  subtitle_ar,
+  base_credits,
+  bonus_credits,
+  price_usd,
+  currency,
+  features_ar,
+  is_popular,
+  is_active,
+  sort_order
+)
 VALUES
   (
     'starter',
-    'باقة الطالب',
-    'Starter — مثالية لمشاريع التخرج والمسودات السريعة',
+    'Starter',
+    'باقة البداية',
+    'مثالية للمسودات اليومية والتمارين المعمارية',
     250,
     0,
     5.00,
+    'USD',
+    '["رصيد دائم لا تنتهي صلاحيته أبداً", "يكفي لـ 250 مسودة أو 62 رندر واقعي", "استرجاع تلقائي للكريديت عند أي فشل", "15 محاولة يومية مجانية لمستخرج البرومبت"]'::jsonb,
     false,
-    '["رصيد دائم لا تنتهي صلاحيته أبداً", "يكفي لـ ~250 مسودة سريعة أو ~62 رندر واقعي", "مكتبة برومبتات معمارية احترافية مجاناً", "أداة استخراج البرومبت من الصورة (15/يوم مجاناً)"]'::jsonb,
-    true
+    true,
+    1
   ),
   (
     'pro',
-    'المشروع المتكامل',
-    'Pro — الأكثر طلباً لمشاريع التصميم والإظهار الكاملة',
+    'Pro',
+    'باقة المشروع المتكامل',
+    'الأنسب لمشاريع التصميم والتخرج والعروض',
     600,
     50,
     12.00,
+    'USD',
+    '["600 + 50 كريديت إضافي مجاناً (650 إجمالي)", "رصيد دائم بلا اشتراك شهري", "يكفي لـ 54 رندر نهائي Nano Banana Pro", "أولوية كاملة لجميع المحركات بدقة 4K"]'::jsonb,
     true,
-    '["+50 كريديت هدية إضافية (الإجمالي 650 كريديت)", "رصيد دائم لا تنتهي صلاحيته أبداً", "يكفي لـ ~162 رندر واقعي أو ~54 لقطة 4K", "قوالب عُقدية جاهزة + مكتبة برومبتات + شرح فيديو 15 دقيقة"]'::jsonb,
-    true
+    true,
+    2
   ),
   (
     'studio',
-    'المكتب الهندسي',
-    'Studio — للمكاتب المعمارية والاستوديوهات عالية الإنتاج',
+    'Studio',
+    'باقة الاستوديو',
+    'للمكاتب المعمارية والمشاريع الكبيرة المكثفة',
     1500,
     300,
     29.00,
+    'USD',
+    '["1500 + 300 كريديت إضافي مجاناً (1800 إجمالي)", "أقل تكلفة للكريديت الواحد", "رصيد دائم لا تنتهي صلاحيته أبداً", "مثالية للتوليد الدفعي ومقارنة البدائل"]'::jsonb,
     false,
-    '["+300 كريديت هدية إضافية (الإجمالي 1,800 كريديت)", "رصيد دائم لا تنتهي صلاحيته أبداً", "يكفي لـ ~450 رندر واقعي أو ~150 لقطة نهائية 4K", "كامل القوالب الاحترافية + مكتبة البرومبتات + دعم أولوية عبر واتساب"]'::jsonb,
-    true
+    true,
+    3
   )
 ON CONFLICT (slug) DO UPDATE SET
+  name_en = EXCLUDED.name_en,
   name_ar = EXCLUDED.name_ar,
   subtitle_ar = EXCLUDED.subtitle_ar,
   base_credits = EXCLUDED.base_credits,
   bonus_credits = EXCLUDED.bonus_credits,
   price_usd = EXCLUDED.price_usd,
-  is_popular = EXCLUDED.is_popular,
   features_ar = EXCLUDED.features_ar,
-  updated_at = now();
+  is_popular = EXCLUDED.is_popular,
+  sort_order = EXCLUDED.sort_order;
 
 -- ----------------------------------------------------------------------------
--- 6. Vouchers Table (Top-Up Codes)
+-- 3. RLS Helper & Column Protection Guard
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.vouchers (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  code TEXT UNIQUE NOT NULL,
-  credits_amount INTEGER NOT NULL CHECK (credits_amount > 0),
-  price_paid_usd NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (price_paid_usd >= 0),
-  package_slug TEXT,
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'redeemed', 'disabled')),
-  redeemed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-  redeemed_at TIMESTAMPTZ,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND role = 'admin'
+  );
+$$;
 
-CREATE INDEX IF NOT EXISTS idx_vouchers_status_created
-  ON public.vouchers (status, created_at DESC);
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated, service_role;
+
+-- Prevent students from mutating sensitive columns via direct PostgREST UPDATE
+CREATE OR REPLACE FUNCTION public.guard_profile_sensitive_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  -- Allow trusted SECURITY DEFINER functions / service_role / postgres owner
+  IF current_user IN ('postgres', 'service_role', 'supabase_admin') THEN
+    RETURN NEW;
+  END IF;
+
+  -- Allow admins to moderate profiles (except self-demotion guard if desired)
+  IF public.is_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.role IS DISTINCT FROM OLD.role
+     OR NEW.credits_balance IS DISTINCT FROM OLD.credits_balance
+     OR NEW.prompt_extractor_count IS DISTINCT FROM OLD.prompt_extractor_count
+     OR NEW.prompt_extractor_reset_date IS DISTINCT FROM OLD.prompt_extractor_reset_date
+     OR NEW.is_suspended IS DISTINCT FROM OLD.is_suspended
+     OR NEW.email IS DISTINCT FROM OLD.email THEN
+    RAISE EXCEPTION 'Forbidden: sensitive profile columns can only be updated via server RPCs';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_profile_sensitive_columns ON public.profiles;
+CREATE TRIGGER trg_guard_profile_sensitive_columns
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_profile_sensitive_columns();
 
 -- ----------------------------------------------------------------------------
--- 7. Transactions Table (Full Financial Ledger)
+-- 4. Row Level Security (RLS) Policies
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.transactions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('trial_bonus', 'voucher_redeem', 'admin_topup', 'generation_spend', 'error_refund')),
-  credits_delta INTEGER NOT NULL,
-  api_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
-  revenue_usd NUMERIC(10, 2) NOT NULL DEFAULT 0,
-  engine_slug TEXT,
-  description_ar TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.claimed_email_trials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.engines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.resolution_multipliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.packages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vouchers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.voucher_redemption_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 
-CREATE INDEX IF NOT EXISTS idx_transactions_user_created
-  ON public.transactions (user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_transactions_type_created
-  ON public.transactions (type, created_at DESC);
+-- profiles
+DROP POLICY IF EXISTS profiles_select_own_or_admin ON public.profiles;
+CREATE POLICY profiles_select_own_or_admin
+  ON public.profiles FOR SELECT
+  TO authenticated
+  USING (auth.uid() = id OR public.is_admin());
+
+DROP POLICY IF EXISTS profiles_update_own_or_admin ON public.profiles;
+CREATE POLICY profiles_update_own_or_admin
+  ON public.profiles FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = id OR public.is_admin())
+  WITH CHECK (auth.uid() = id OR public.is_admin());
+
+-- claimed_email_trials (admin read-only; written only by handle_new_user trigger)
+DROP POLICY IF EXISTS claimed_trials_admin_select ON public.claimed_email_trials;
+CREATE POLICY claimed_trials_admin_select
+  ON public.claimed_email_trials FOR SELECT
+  TO authenticated
+  USING (public.is_admin());
+
+-- engines (active readable by authenticated users; full CRUD for admin)
+DROP POLICY IF EXISTS engines_select_active_or_admin ON public.engines;
+CREATE POLICY engines_select_active_or_admin
+  ON public.engines FOR SELECT
+  TO authenticated
+  USING (is_active = true OR public.is_admin());
+
+DROP POLICY IF EXISTS engines_admin_all ON public.engines;
+CREATE POLICY engines_admin_all
+  ON public.engines FOR ALL
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- resolution_multipliers (readable by authenticated users; full CRUD for admin)
+DROP POLICY IF EXISTS multipliers_select_authenticated ON public.resolution_multipliers;
+CREATE POLICY multipliers_select_authenticated
+  ON public.resolution_multipliers FOR SELECT
+  TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS multipliers_admin_all ON public.resolution_multipliers;
+CREATE POLICY multipliers_admin_all
+  ON public.resolution_multipliers FOR ALL
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- packages (active readable by authenticated users inside studio; full CRUD for admin)
+DROP POLICY IF EXISTS packages_select_active_or_admin ON public.packages;
+CREATE POLICY packages_select_active_or_admin
+  ON public.packages FOR SELECT
+  TO authenticated
+  USING (is_active = true OR public.is_admin());
+
+DROP POLICY IF EXISTS packages_admin_all ON public.packages;
+CREATE POLICY packages_admin_all
+  ON public.packages FOR ALL
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- vouchers (admin-only access; students redeem strictly via redeem_voucher_code RPC)
+DROP POLICY IF EXISTS vouchers_admin_all ON public.vouchers;
+CREATE POLICY vouchers_admin_all
+  ON public.vouchers FOR ALL
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- voucher_redemption_attempts (no direct client access; managed exclusively by RPC)
+DROP POLICY IF EXISTS voucher_attempts_admin_select ON public.voucher_redemption_attempts;
+CREATE POLICY voucher_attempts_admin_select
+  ON public.voucher_redemption_attempts FOR SELECT
+  TO authenticated
+  USING (public.is_admin());
+
+-- transactions (immutable: students read own rows; admins read all; writes via RPCs only)
+DROP POLICY IF EXISTS transactions_select_own_or_admin ON public.transactions;
+CREATE POLICY transactions_select_own_or_admin
+  ON public.transactions FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id OR public.is_admin());
 
 -- ----------------------------------------------------------------------------
--- 8. Auth Trigger: handle_new_user (20 Free Trial Credits Once Per WhatsApp)
+-- 5. All 6 Atomic SECURITY DEFINER Functions / Triggers
 -- ----------------------------------------------------------------------------
+
+-- 5.1 handle_new_user() — Grants 20 free trial credits once per unique normalized email
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER
+RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_full_name TEXT;
-  v_whatsapp TEXT;
-  v_already_claimed BOOLEAN := FALSE;
-  v_initial_credits INTEGER := 0;
+  v_email_normalized text;
+  v_claimed text;
+  v_initial_credits integer := 0;
+  v_full_name text;
 BEGIN
-  v_full_name := COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data ->> 'full_name'), ''), split_part(COALESCE(NEW.email, ''), '@', 1));
-  v_whatsapp := NULLIF(TRIM(COALESCE(NEW.raw_user_meta_data ->> 'whatsapp', '')), '');
+  v_email_normalized := lower(trim(coalesce(NEW.email, '')));
+  v_full_name := nullif(trim(coalesce(NEW.raw_user_meta_data ->> 'full_name', '')), '');
 
-  IF v_whatsapp IS NOT NULL THEN
-    SELECT EXISTS(
-      SELECT 1 FROM public.claimed_whatsapp_trials WHERE whatsapp = v_whatsapp
-    ) INTO v_already_claimed;
+  IF v_email_normalized <> '' THEN
+    INSERT INTO public.claimed_email_trials (email_normalized, first_user_id)
+    VALUES (v_email_normalized, NEW.id)
+    ON CONFLICT (email_normalized) DO NOTHING
+    RETURNING email_normalized INTO v_claimed;
 
-    IF NOT v_already_claimed THEN
-      INSERT INTO public.claimed_whatsapp_trials (whatsapp, first_user_id)
-      VALUES (v_whatsapp, NEW.id)
-      ON CONFLICT (whatsapp) DO NOTHING;
-
-      IF FOUND THEN
-        v_initial_credits := 20;
-      END IF;
+    IF v_claimed IS NOT NULL THEN
+      v_initial_credits := 20;
     END IF;
   END IF;
 
   INSERT INTO public.profiles (
     id,
-    full_name,
     email,
-    whatsapp,
-    credits_balance,
+    full_name,
     role,
-    daily_prompt_uses,
-    last_prompt_reset
+    credits_balance,
+    prompt_extractor_count,
+    prompt_extractor_reset_date
   )
   VALUES (
     NEW.id,
+    v_email_normalized,
     v_full_name,
-    COALESCE(NEW.email, ''),
-    v_whatsapp,
-    v_initial_credits,
     'student',
+    v_initial_credits,
     0,
-    CURRENT_DATE
+    (now() AT TIME ZONE 'Asia/Damascus')::date
   )
-  ON CONFLICT (id) DO UPDATE SET
-    full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
-    whatsapp = COALESCE(EXCLUDED.whatsapp, public.profiles.whatsapp);
+  ON CONFLICT (id) DO NOTHING;
 
   IF v_initial_credits > 0 THEN
     INSERT INTO public.transactions (
       user_id,
       type,
       credits_delta,
+      balance_after,
       api_cost_usd,
-      revenue_usd,
-      engine_slug,
-      description_ar
+      revenue_amount,
+      currency,
+      reference_id,
+      metadata
     )
     VALUES (
       NEW.id,
-      'trial_bonus',
+      'trial_grant',
+      v_initial_credits,
       v_initial_credits,
       0,
       0,
-      NULL,
-      'رصيد التجربة المجاني عند التسجيل الأول (+20 كريديت)'
-    );
-  END IF;
-
-  -- Keep legacy wallets table synchronized if it exists
-  IF to_regclass('public.wallets') IS NOT NULL THEN
-    INSERT INTO public.wallets (user_id, available_credits, reserved_credits)
-    VALUES (NEW.id, v_initial_credits, 0)
-    ON CONFLICT (user_id) DO UPDATE SET
-      available_credits = GREATEST(public.wallets.available_credits, v_initial_credits),
-      updated_at = now();
+      'USD',
+      'trial:' || NEW.id::text,
+      jsonb_build_object('note', 'Initial 20 free trial credits')
+    )
+    ON CONFLICT DO NOTHING;
   END IF;
 
   RETURN NEW;
@@ -291,330 +513,587 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW
   EXECUTE FUNCTION public.handle_new_user();
 
--- ----------------------------------------------------------------------------
--- 9. Row Level Security (RLS)
--- ----------------------------------------------------------------------------
-ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.claimed_whatsapp_trials ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.engines ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.credit_economy_settings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.packages ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.vouchers ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
-
--- Profiles: own read only (balance mutations strictly via SECURITY DEFINER RPC / service_role)
-DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
-CREATE POLICY "profiles_select_own"
-  ON public.profiles FOR SELECT
-  TO authenticated
-  USING (auth.uid() = id);
-
--- Transactions: own read only
-DROP POLICY IF EXISTS "transactions_select_own" ON public.transactions;
-CREATE POLICY "transactions_select_own"
-  ON public.transactions FOR SELECT
-  TO authenticated
-  USING (auth.uid() = user_id);
-
--- Engines: authenticated read of active engines
-DROP POLICY IF EXISTS "engines_select_authenticated" ON public.engines;
-CREATE POLICY "engines_select_authenticated"
-  ON public.engines FOR SELECT
-  TO authenticated
-  USING (is_active = true);
-
--- Packages: authenticated read of active packages (hidden from anon/public landing page)
-DROP POLICY IF EXISTS "packages_select_authenticated" ON public.packages;
-CREATE POLICY "packages_select_authenticated"
-  ON public.packages FOR SELECT
-  TO authenticated
-  USING (is_active = true);
-
--- Credit Economy Settings: authenticated read
-DROP POLICY IF EXISTS "credit_economy_settings_select_auth" ON public.credit_economy_settings;
-CREATE POLICY "credit_economy_settings_select_auth"
-  ON public.credit_economy_settings FOR SELECT
-  TO authenticated
-  USING (true);
-
--- claimed_whatsapp_trials & vouchers: NO browser policies (service_role / RPC only)
-
--- ----------------------------------------------------------------------------
--- 10. Atomic PostgreSQL RPC Functions (SECURITY DEFINER)
--- ----------------------------------------------------------------------------
-
--- 10.1 deduct_credits_for_generation
+-- 5.2 deduct_credits_for_generation() — FOR UPDATE lock + dynamic resolution/batch + idempotent
 CREATE OR REPLACE FUNCTION public.deduct_credits_for_generation(
-  p_user_id UUID,
-  p_engine_slug TEXT,
-  p_credits_cost INTEGER,
-  p_api_cost_usd NUMERIC,
-  p_desc TEXT
+  p_engine_id text,
+  p_reference_id text,
+  p_batch_count integer DEFAULT 1,
+  p_resolution text DEFAULT '1K'
 )
-RETURNS INTEGER
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_current_balance INTEGER;
-  v_new_balance INTEGER;
+  v_user_id uuid := auth.uid();
+  v_engine public.engines%ROWTYPE;
+  v_multiplier numeric(4,2);
+  v_profile public.profiles%ROWTYPE;
+  v_existing public.transactions%ROWTYPE;
+  v_total_cost integer;
+  v_total_api_cost numeric(10,4);
+  v_new_balance integer;
+  v_tx_id uuid;
 BEGIN
-  IF p_credits_cost < 0 THEN
-    RAISE EXCEPTION 'INVALID_CREDITS_AMOUNT';
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'UNAUTHENTICATED');
   END IF;
 
-  SELECT credits_balance INTO v_current_balance
+  IF p_reference_id IS NULL OR trim(p_reference_id) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_REFERENCE_ID');
+  END IF;
+
+  IF p_batch_count IS NULL OR p_batch_count < 1 OR p_batch_count > 10 THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_BATCH_COUNT');
+  END IF;
+
+  -- Idempotency check: return existing deduction if already processed for this reference_id
+  SELECT *
+  INTO v_existing
+  FROM public.transactions
+  WHERE type = 'generation_deduction'
+    AND reference_id = trim(p_reference_id)
+    AND user_id = v_user_id
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'ok', true,
+      'idempotent', true,
+      'transaction_id', v_existing.id,
+      'deducted', abs(v_existing.credits_delta),
+      'api_cost_usd', v_existing.api_cost_usd,
+      'balance_after', v_existing.balance_after
+    );
+  END IF;
+
+  -- Fetch active engine
+  SELECT *
+  INTO v_engine
+  FROM public.engines
+  WHERE id = p_engine_id
+    AND is_active = true;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'ENGINE_UNAVAILABLE');
+  END IF;
+
+  -- Fetch resolution multiplier
+  SELECT multiplier
+  INTO v_multiplier
+  FROM public.resolution_multipliers
+  WHERE resolution = upper(trim(coalesce(p_resolution, '1K')));
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_RESOLUTION');
+  END IF;
+
+  v_total_cost := GREATEST(1, CEIL(v_engine.credit_cost * p_batch_count * v_multiplier)::integer);
+  v_total_api_cost := ROUND((v_engine.api_cost_usd * p_batch_count)::numeric, 4);
+
+  -- Acquire row-level lock on user profile to prevent double-spending
+  SELECT *
+  INTO v_profile
+  FROM public.profiles
+  WHERE id = v_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PROFILE_NOT_FOUND');
+  END IF;
+
+  IF v_profile.is_suspended THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'ACCOUNT_SUSPENDED');
+  END IF;
+
+  IF v_profile.credits_balance < v_total_cost THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error_code', 'INSUFFICIENT_CREDITS',
+      'required', v_total_cost,
+      'balance', v_profile.credits_balance
+    );
+  END IF;
+
+  v_new_balance := v_profile.credits_balance - v_total_cost;
+
+  UPDATE public.profiles
+  SET credits_balance = v_new_balance
+  WHERE id = v_user_id;
+
+  INSERT INTO public.transactions (
+    user_id,
+    type,
+    credits_delta,
+    balance_after,
+    api_cost_usd,
+    revenue_amount,
+    currency,
+    engine_id,
+    reference_id,
+    metadata
+  )
+  VALUES (
+    v_user_id,
+    'generation_deduction',
+    -v_total_cost,
+    v_new_balance,
+    v_total_api_cost,
+    0,
+    'USD',
+    v_engine.id,
+    trim(p_reference_id),
+    jsonb_build_object(
+      'batch_count', p_batch_count,
+      'resolution', upper(trim(coalesce(p_resolution, '1K'))),
+      'multiplier', v_multiplier,
+      'base_cost', v_engine.credit_cost
+    )
+  )
+  RETURNING id INTO v_tx_id;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'idempotent', false,
+    'transaction_id', v_tx_id,
+    'deducted', v_total_cost,
+    'api_cost_usd', v_total_api_cost,
+    'balance_after', v_new_balance
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.deduct_credits_for_generation(text, text, integer, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.deduct_credits_for_generation(text, text, integer, text) TO authenticated, service_role;
+
+-- 5.3 refund_failed_generation() — Server-only (service_role), idempotent on reference_id
+CREATE OR REPLACE FUNCTION public.refund_failed_generation(
+  p_user_id uuid,
+  p_reference_id text,
+  p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_orig public.transactions%ROWTYPE;
+  v_existing_refund public.transactions%ROWTYPE;
+  v_profile public.profiles%ROWTYPE;
+  v_restore_credits integer;
+  v_new_balance integer;
+  v_refund_tx_id uuid;
+BEGIN
+  IF p_user_id IS NULL OR p_reference_id IS NULL OR trim(p_reference_id) = '' THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_ARGUMENTS');
+  END IF;
+
+  -- Idempotency check: never double-refund the same reference_id
+  SELECT *
+  INTO v_existing_refund
+  FROM public.transactions
+  WHERE type = 'generation_refund'
+    AND reference_id = trim(p_reference_id)
+    AND user_id = p_user_id
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN jsonb_build_object(
+      'ok', true,
+      'already_refunded', true,
+      'transaction_id', v_existing_refund.id,
+      'credits_restored', v_existing_refund.credits_delta,
+      'balance_after', v_existing_refund.balance_after
+    );
+  END IF;
+
+  -- Locate original deduction
+  SELECT *
+  INTO v_orig
+  FROM public.transactions
+  WHERE type = 'generation_deduction'
+    AND reference_id = trim(p_reference_id)
+    AND user_id = p_user_id
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'DEDUCTION_NOT_FOUND');
+  END IF;
+
+  -- Lock profile row
+  SELECT *
+  INTO v_profile
   FROM public.profiles
   WHERE id = p_user_id
   FOR UPDATE;
 
-  IF NOT FOUND OR v_current_balance < p_credits_cost THEN
-    RAISE EXCEPTION 'INSUFFICIENT_CREDITS';
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PROFILE_NOT_FOUND');
   END IF;
 
-  v_new_balance := v_current_balance - p_credits_cost;
+  v_restore_credits := abs(v_orig.credits_delta);
+  v_new_balance := v_profile.credits_balance + v_restore_credits;
 
   UPDATE public.profiles
   SET credits_balance = v_new_balance
   WHERE id = p_user_id;
 
-  IF to_regclass('public.wallets') IS NOT NULL THEN
-    UPDATE public.wallets
-    SET available_credits = v_new_balance,
-        updated_at = now()
-    WHERE user_id = p_user_id;
-  END IF;
-
+  -- Negate api_cost_usd so SUM(api_cost_usd) across transactions equals net completed API cost
   INSERT INTO public.transactions (
     user_id,
     type,
     credits_delta,
+    balance_after,
     api_cost_usd,
-    revenue_usd,
-    engine_slug,
-    description_ar
+    revenue_amount,
+    currency,
+    engine_id,
+    reference_id,
+    metadata
   )
   VALUES (
     p_user_id,
-    'generation_spend',
-    -p_credits_cost,
-    COALESCE(p_api_cost_usd, 0),
+    'generation_refund',
+    v_restore_credits,
+    v_new_balance,
+    -coalesce(v_orig.api_cost_usd, 0),
     0,
-    p_engine_slug,
-    COALESCE(NULLIF(p_desc, ''), 'توليد صورة عبر ' || COALESCE(p_engine_slug, 'AI'))
-  );
+    'USD',
+    v_orig.engine_id,
+    trim(p_reference_id),
+    jsonb_build_object(
+      'reason', coalesce(nullif(trim(p_reason), ''), 'RunningHub generation failed'),
+      'original_tx_id', v_orig.id
+    )
+  )
+  RETURNING id INTO v_refund_tx_id;
 
-  RETURN v_new_balance;
+  RETURN jsonb_build_object(
+    'ok', true,
+    'already_refunded', false,
+    'transaction_id', v_refund_tx_id,
+    'credits_restored', v_restore_credits,
+    'balance_after', v_new_balance
+  );
 END;
 $$;
 
--- 10.2 refund_failed_generation
-CREATE OR REPLACE FUNCTION public.refund_failed_generation(
-  p_user_id UUID,
-  p_engine_slug TEXT,
-  p_credits_cost INTEGER,
-  p_desc TEXT
-)
-RETURNS INTEGER
+REVOKE ALL ON FUNCTION public.refund_failed_generation(uuid, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.refund_failed_generation(uuid, text, text) TO service_role;
+
+-- 5.4 redeem_voucher_code() — Atomic redemption + Postgres-only rate limit (5 fails / 15 min)
+CREATE OR REPLACE FUNCTION public.redeem_voucher_code(p_code text)
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_new_balance INTEGER;
+  v_user_id uuid := auth.uid();
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_recent_fails integer;
+  v_voucher public.vouchers%ROWTYPE;
+  v_profile public.profiles%ROWTYPE;
+  v_new_balance integer;
+  v_tx_id uuid;
 BEGIN
-  IF p_credits_cost <= 0 THEN
-    SELECT credits_balance INTO v_new_balance FROM public.profiles WHERE id = p_user_id;
-    RETURN COALESCE(v_new_balance, 0);
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'UNAUTHENTICATED');
   END IF;
 
-  UPDATE public.profiles
-  SET credits_balance = credits_balance + p_credits_cost
-  WHERE id = p_user_id
-  RETURNING credits_balance INTO v_new_balance;
+  -- Postgres-only rate limit: max 5 failed attempts per 15 minutes per user
+  SELECT count(*)
+  INTO v_recent_fails
+  FROM public.voucher_redemption_attempts
+  WHERE user_id = v_user_id
+    AND attempted_at > now() - INTERVAL '15 minutes';
+
+  IF v_recent_fails >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'RATE_LIMITED');
+  END IF;
+
+  IF v_code = '' THEN
+    INSERT INTO public.voucher_redemption_attempts (user_id, attempted_code)
+    VALUES (v_user_id, v_code);
+    RETURN jsonb_build_object('ok', false, 'error_code', 'VOUCHER_NOT_FOUND');
+  END IF;
+
+  -- Lock voucher row first (consistent lock ordering: vouchers -> profiles)
+  SELECT *
+  INTO v_voucher
+  FROM public.vouchers
+  WHERE code = v_code
+  FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+    INSERT INTO public.voucher_redemption_attempts (user_id, attempted_code)
+    VALUES (v_user_id, v_code);
+    RETURN jsonb_build_object('ok', false, 'error_code', 'VOUCHER_NOT_FOUND');
   END IF;
 
-  IF to_regclass('public.wallets') IS NOT NULL THEN
-    UPDATE public.wallets
-    SET available_credits = v_new_balance,
-        updated_at = now()
-    WHERE user_id = p_user_id;
+  IF v_voucher.status = 'redeemed' THEN
+    INSERT INTO public.voucher_redemption_attempts (user_id, attempted_code)
+    VALUES (v_user_id, v_code);
+    RETURN jsonb_build_object('ok', false, 'error_code', 'VOUCHER_ALREADY_USED');
   END IF;
 
-  INSERT INTO public.transactions (
-    user_id,
-    type,
-    credits_delta,
-    api_cost_usd,
-    revenue_usd,
-    engine_slug,
-    description_ar
-  )
-  VALUES (
-    p_user_id,
-    'error_refund',
-    p_credits_cost,
-    0,
-    0,
-    p_engine_slug,
-    COALESCE(NULLIF(p_desc, ''), 'استرداد تلقائي بسبب فشل التوليد')
-  );
-
-  RETURN v_new_balance;
-END;
-$$;
-
--- 10.3 redeem_voucher_code
-CREATE OR REPLACE FUNCTION public.redeem_voucher_code(
-  p_user_id UUID,
-  p_code TEXT
-)
-RETURNS TABLE (
-  voucher_id UUID,
-  credits_added INTEGER,
-  new_balance INTEGER,
-  package_slug TEXT
-)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_voucher public.vouchers%ROWTYPE;
-  v_new_balance INTEGER;
-  v_clean_code TEXT;
-BEGIN
-  v_clean_code := UPPER(TRIM(COALESCE(p_code, '')));
-  IF v_clean_code = '' THEN
-    RAISE EXCEPTION 'INVALID_OR_REDEEMED_CODE';
+  IF v_voucher.status = 'revoked' THEN
+    INSERT INTO public.voucher_redemption_attempts (user_id, attempted_code)
+    VALUES (v_user_id, v_code);
+    RETURN jsonb_build_object('ok', false, 'error_code', 'VOUCHER_REVOKED');
   END IF;
 
+  IF v_voucher.status = 'expired'
+     OR (v_voucher.expires_at IS NOT NULL AND v_voucher.expires_at <= now()) THEN
+    UPDATE public.vouchers
+    SET status = 'expired'
+    WHERE id = v_voucher.id AND status = 'active';
+
+    INSERT INTO public.voucher_redemption_attempts (user_id, attempted_code)
+    VALUES (v_user_id, v_code);
+    RETURN jsonb_build_object('ok', false, 'error_code', 'VOUCHER_EXPIRED');
+  END IF;
+
+  -- Lock profile row
+  SELECT *
+  INTO v_profile
+  FROM public.profiles
+  WHERE id = v_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PROFILE_NOT_FOUND');
+  END IF;
+
+  IF v_profile.is_suspended THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'ACCOUNT_SUSPENDED');
+  END IF;
+
+  -- Mark voucher redeemed and top up student balance atomically
   UPDATE public.vouchers
   SET status = 'redeemed',
-      redeemed_by = p_user_id,
+      redeemed_by = v_user_id,
       redeemed_at = now()
-  WHERE UPPER(code) = v_clean_code
-    AND status = 'active'
-  RETURNING * INTO v_voucher;
+  WHERE id = v_voucher.id;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'INVALID_OR_REDEEMED_CODE';
-  END IF;
+  v_new_balance := v_profile.credits_balance + v_voucher.credits_amount;
 
   UPDATE public.profiles
-  SET credits_balance = credits_balance + v_voucher.credits_amount
-  WHERE id = p_user_id
-  RETURNING credits_balance INTO v_new_balance;
+  SET credits_balance = v_new_balance
+  WHERE id = v_user_id;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
-  END IF;
-
-  IF to_regclass('public.wallets') IS NOT NULL THEN
-    UPDATE public.wallets
-    SET available_credits = v_new_balance,
-        updated_at = now()
-    WHERE user_id = p_user_id;
-  END IF;
+  -- Clear prior failed attempts for this user on successful redemption
+  DELETE FROM public.voucher_redemption_attempts
+  WHERE user_id = v_user_id;
 
   INSERT INTO public.transactions (
     user_id,
     type,
     credits_delta,
+    balance_after,
     api_cost_usd,
-    revenue_usd,
-    engine_slug,
-    description_ar
+    revenue_amount,
+    currency,
+    voucher_id,
+    reference_id,
+    metadata
   )
   VALUES (
-    p_user_id,
-    'voucher_redeem',
+    v_user_id,
+    'voucher_redemption',
     v_voucher.credits_amount,
+    v_new_balance,
     0,
-    COALESCE(v_voucher.price_paid_usd, 0),
-    NULL,
-    'شحن كود الباقة (' || v_voucher.code || ')'
-  );
+    v_voucher.price_snapshot,
+    v_voucher.currency,
+    v_voucher.id,
+    'voucher:' || v_voucher.id::text,
+    jsonb_build_object(
+      'code', v_voucher.code,
+      'package_id', v_voucher.package_id
+    )
+  )
+  RETURNING id INTO v_tx_id;
 
-  RETURN QUERY SELECT v_voucher.id, v_voucher.credits_amount, v_new_balance, v_voucher.package_slug;
+  RETURN jsonb_build_object(
+    'ok', true,
+    'transaction_id', v_tx_id,
+    'credits_added', v_voucher.credits_amount,
+    'balance_after', v_new_balance,
+    'package_id', v_voucher.package_id
+  );
 END;
 $$;
 
--- 10.4 admin_adjust_credits (manual admin +/- adjustment with audit note)
-CREATE OR REPLACE FUNCTION public.admin_adjust_credits(
-  p_user_id UUID,
-  p_credits_delta INTEGER,
-  p_reason TEXT
-)
-RETURNS INTEGER
+REVOKE ALL ON FUNCTION public.redeem_voucher_code(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.redeem_voucher_code(text) TO authenticated;
+
+-- 5.5 check_and_increment_prompt_extractor() — 15 free daily uses (midnight Asia/Damascus)
+CREATE OR REPLACE FUNCTION public.check_and_increment_prompt_extractor()
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_current_balance INTEGER;
-  v_new_balance INTEGER;
+  v_user_id uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_today date := (now() AT TIME ZONE 'Asia/Damascus')::date;
+  v_daily_limit constant integer := 15;
+  v_current_count integer;
+  v_new_count integer;
 BEGIN
-  IF p_credits_delta = 0 THEN
-    RAISE EXCEPTION 'INVALID_CREDITS_AMOUNT';
+  IF v_user_id IS NULL THEN
+    RETURN jsonb_build_object('allowed', false, 'error_code', 'UNAUTHENTICATED');
   END IF;
 
-  SELECT credits_balance INTO v_current_balance
+  SELECT *
+  INTO v_profile
+  FROM public.profiles
+  WHERE id = v_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('allowed', false, 'error_code', 'PROFILE_NOT_FOUND');
+  END IF;
+
+  IF v_profile.is_suspended THEN
+    RETURN jsonb_build_object('allowed', false, 'error_code', 'ACCOUNT_SUSPENDED');
+  END IF;
+
+  IF v_profile.prompt_extractor_reset_date < v_today THEN
+    v_current_count := 0;
+  ELSE
+    v_current_count := v_profile.prompt_extractor_count;
+  END IF;
+
+  IF v_current_count >= v_daily_limit THEN
+    UPDATE public.profiles
+    SET prompt_extractor_count = v_daily_limit,
+        prompt_extractor_reset_date = v_today
+    WHERE id = v_user_id;
+
+    RETURN jsonb_build_object(
+      'allowed', false,
+      'error_code', 'DAILY_LIMIT_REACHED',
+      'used', v_daily_limit,
+      'limit', v_daily_limit,
+      'remaining', 0,
+      'timezone', 'Asia/Damascus'
+    );
+  END IF;
+
+  v_new_count := v_current_count + 1;
+
+  UPDATE public.profiles
+  SET prompt_extractor_count = v_new_count,
+      prompt_extractor_reset_date = v_today
+  WHERE id = v_user_id;
+
+  RETURN jsonb_build_object(
+    'allowed', true,
+    'used', v_new_count,
+    'limit', v_daily_limit,
+    'remaining', v_daily_limit - v_new_count,
+    'timezone', 'Asia/Damascus'
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.check_and_increment_prompt_extractor() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.check_and_increment_prompt_extractor() TO authenticated;
+
+-- 5.6 admin_adjust_credits() — Admin-only manual credit adjustment with mandatory audit note
+CREATE OR REPLACE FUNCTION public.admin_adjust_credits(
+  p_user_id uuid,
+  p_delta integer,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_admin_id uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_clean_reason text := trim(coalesce(p_reason, ''));
+  v_new_balance integer;
+  v_applied_delta integer;
+  v_tx_id uuid;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'FORBIDDEN');
+  END IF;
+
+  IF p_user_id IS NULL OR p_delta IS NULL OR p_delta = 0 THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_DELTA');
+  END IF;
+
+  IF length(v_clean_reason) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'REASON_REQUIRED');
+  END IF;
+
+  SELECT *
+  INTO v_profile
   FROM public.profiles
   WHERE id = p_user_id
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PROFILE_NOT_FOUND');
   END IF;
 
-  v_new_balance := GREATEST(0, v_current_balance + p_credits_delta);
+  v_new_balance := GREATEST(0, v_profile.credits_balance + p_delta);
+  v_applied_delta := v_new_balance - v_profile.credits_balance;
+
+  IF v_applied_delta = 0 THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error_code', 'NO_BALANCE_CHANGE',
+      'balance_after', v_profile.credits_balance
+    );
+  END IF;
 
   UPDATE public.profiles
   SET credits_balance = v_new_balance
   WHERE id = p_user_id;
 
-  IF to_regclass('public.wallets') IS NOT NULL THEN
-    UPDATE public.wallets
-    SET available_credits = v_new_balance,
-        updated_at = now()
-    WHERE user_id = p_user_id;
-  END IF;
-
   INSERT INTO public.transactions (
     user_id,
     type,
     credits_delta,
+    balance_after,
     api_cost_usd,
-    revenue_usd,
-    engine_slug,
-    description_ar
+    revenue_amount,
+    currency,
+    metadata
   )
   VALUES (
     p_user_id,
-    'admin_topup',
-    p_credits_delta,
+    'admin_adjustment',
+    v_applied_delta,
+    v_new_balance,
     0,
     0,
-    NULL,
-    COALESCE(NULLIF(TRIM(p_reason), ''), 'تعديل يدوي للرصيد من الإدارة')
-  );
+    'USD',
+    jsonb_build_object(
+      'reason', v_clean_reason,
+      'admin_id', v_admin_id
+    )
+  )
+  RETURNING id INTO v_tx_id;
 
-  RETURN v_new_balance;
+  RETURN jsonb_build_object(
+    'ok', true,
+    'transaction_id', v_tx_id,
+    'applied_delta', v_applied_delta,
+    'balance_after', v_new_balance
+  );
 END;
 $$;
 
--- Restrict RPC execution strictly to service_role (server-side API routes only)
-REVOKE ALL ON FUNCTION public.deduct_credits_for_generation(UUID, TEXT, INTEGER, NUMERIC, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.refund_failed_generation(UUID, TEXT, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.redeem_voucher_code(UUID, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.admin_adjust_credits(UUID, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
-
-GRANT EXECUTE ON FUNCTION public.deduct_credits_for_generation(UUID, TEXT, INTEGER, NUMERIC, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.refund_failed_generation(UUID, TEXT, INTEGER, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.redeem_voucher_code(UUID, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.admin_adjust_credits(UUID, INTEGER, TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.admin_adjust_credits(uuid, integer, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_adjust_credits(uuid, integer, text) TO authenticated, service_role;

@@ -1,8 +1,7 @@
 import React, { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { isUserAdmin } from '@/lib/server/creditEconomy';
-import { AdminDashboardClient } from '@/components/admin/AdminDashboardClient';
+import { AdminDashboardMvp } from '@/components/admin/AdminDashboardMvp';
 
 async function AdminGate() {
   const supabase = await createClient();
@@ -14,12 +13,21 @@ async function AdminGate() {
     redirect('/login');
   }
 
-  const allowed = await isUserAdmin(user);
-  if (!allowed) {
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, is_suspended')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profile?.is_suspended) {
+    redirect('/login?error=suspended');
+  }
+
+  if (profile?.role !== 'admin') {
     redirect('/studio');
   }
 
-  return <AdminDashboardClient adminEmail={user.email ?? ''} />;
+  return <AdminDashboardMvp />;
 }
 
 export default function AdminPage() {
@@ -28,7 +36,7 @@ export default function AdminPage() {
       fallback={
         <div
           dir="rtl"
-          className="min-h-screen bg-[#141416] text-[#A1A1AA] flex items-center justify-center text-xs"
+          className="h-screen bg-[#0F0F11] text-[#A1A1AA] flex items-center justify-center text-xs"
         >
           جاري التحقق من صلاحيات الإدارة...
         </div>

@@ -1,14 +1,8 @@
-import crypto from 'node:crypto';
 import net from 'node:net';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizeRunningHubApiKey } from '@/lib/server/providers';
-import {
-  commit_credits,
-  refund_credits,
-  reserve_credits,
-} from '@/lib/ai/billingGuard';
 
 export const maxDuration = 60;
 
@@ -19,9 +13,6 @@ const RUNNINGHUB_LLM_ENDPOINT = 'https://llm.runninghub.ai/v1/chat/completions';
 const DEFAULT_VISION_MODEL =
   process.env.RUNNINGHUB_VISION_MODEL?.trim() || 'openai/gpt-6-luna-saver';
 const FALLBACK_VISION_MODEL = 'google/gemini-3.7-flash';
-
-// In-memory fallback counter when Supabase usage table is not yet migrated
-const memoryDailyUsage = new Map<string, number>();
 
 const VISION_ARCHITECT_SYSTEM_PROMPT = `You are a world-class architectural visualization director and prompt engineer.
 You will receive one or more numbered architectural reference images (labeled Image 1, Image 2, Image 3, etc.) along with a student's instruction (in Arabic or English).
@@ -132,87 +123,6 @@ async function getVisionSettings(): Promise<{
     dailyFreeLimit: DEFAULT_DAILY_LIMIT,
     creditCost: DEFAULT_CREDIT_COST,
     model: DEFAULT_VISION_MODEL,
-  };
-}
-
-async function checkAndIncrementDailyUsage(
-  userId: string,
-  dailyLimit: number
-): Promise<{ allowed: boolean; used: number; remaining: number }> {
-  const today = new Date().toISOString().slice(0, 10);
-
-  try {
-    const admin = createAdminClient();
-    const { data: profile, error: profErr } = await admin
-      .from('profiles')
-      .select('daily_prompt_uses, last_prompt_reset')
-      .eq('id', userId)
-      .maybeSingle();
-
-    if (!profErr && profile && typeof profile.daily_prompt_uses === 'number') {
-      const lastReset = String(profile.last_prompt_reset ?? '');
-      const current = lastReset && lastReset < today ? 0 : profile.daily_prompt_uses;
-      if (dailyLimit > 0 && current >= dailyLimit) {
-        return { allowed: false, used: current, remaining: 0 };
-      }
-      const next = current + 1;
-      await admin
-        .from('profiles')
-        .update({
-          daily_prompt_uses: next,
-          last_prompt_reset: today,
-        })
-        .eq('id', userId);
-      return {
-        allowed: true,
-        used: next,
-        remaining: dailyLimit > 0 ? Math.max(0, dailyLimit - next) : 999,
-      };
-    }
-
-    const { data, error } = await admin
-      .from('vision_prompt_usage')
-      .select('request_count')
-      .eq('user_id', userId)
-      .eq('usage_date', today)
-      .maybeSingle();
-
-    if (!error) {
-      const current = Number(data?.request_count ?? 0);
-      if (dailyLimit > 0 && current >= dailyLimit) {
-        return { allowed: false, used: current, remaining: 0 };
-      }
-      const next = current + 1;
-      await admin.from('vision_prompt_usage').upsert(
-        {
-          user_id: userId,
-          usage_date: today,
-          request_count: next,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id,usage_date' }
-      );
-      return {
-        allowed: true,
-        used: next,
-        remaining: dailyLimit > 0 ? Math.max(0, dailyLimit - next) : 999,
-      };
-    }
-  } catch {
-    // fallback to in-memory counter
-  }
-
-  const key = `${userId}:${today}`;
-  const current = memoryDailyUsage.get(key) ?? 0;
-  if (dailyLimit > 0 && current >= dailyLimit) {
-    return { allowed: false, used: current, remaining: 0 };
-  }
-  const next = current + 1;
-  memoryDailyUsage.set(key, next);
-  return {
-    allowed: true,
-    used: next,
-    remaining: dailyLimit > 0 ? Math.max(0, dailyLimit - next) : 999,
   };
 }
 
@@ -385,8 +295,6 @@ async function callRunningHubVision(params: {
 }
 
 export async function POST(request: Request) {
-  let jobId: string | null = null;
-
   try {
     const supabase = await createClient();
     const {
@@ -447,42 +355,59 @@ export async function POST(request: Request) {
       );
     }
 
-    const { dailyFreeLimit, creditCost, model: visionModel } = await getVisionSettings();
-    const usage = await checkAndIncrementDailyUsage(user.id, dailyFreeLimit);
+    const { model: visionModel } = await getVisionSettings();
 
-    if (!usage.allowed) {
+    const { data: quotaData, error: quotaErr } = await supabase.rpc(
+      'check_and_increment_prompt_extractor'
+    );
+
+    const quota = (quotaData ?? null) as {
+      allowed?: boolean;
+      error_code?: string;
+      used?: number;
+      limit?: number;
+      remaining?: number;
+    } | null;
+
+    if (quotaErr || !quota) {
+      return NextResponse.json(
+        { ok: false, error: 'تعذر التحقق من الحد اليومي لمستخرج البرومبت' },
+        { status: 500 }
+      );
+    }
+
+    if (!quota.allowed) {
+      if (quota.error_code === 'ACCOUNT_SUSPENDED') {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: 'ACCOUNT_SUSPENDED',
+            error: 'تم تعليق حسابك حالياً، يرجى التواصل مع الإدارة',
+          },
+          { status: 403 }
+        );
+      }
+
+      const limit = quota.limit ?? 15;
       return NextResponse.json(
         {
           ok: false,
-          error: `وصلت للحد اليومي المسموح (${dailyFreeLimit} طلبات يومياً) لتوليد البرومبت من الصورة`,
+          errorCode: 'DAILY_LIMIT_REACHED',
+          usedToday: quota.used ?? limit,
+          dailyLimit: limit,
+          remainingToday: 0,
+          error: `استنفدت الحد المجاني اليومي (${limit}/${limit}) — يتجدد تلقائياً منتصف الليل بتوقيت دمشق`,
         },
         { status: 429 }
       );
     }
 
-    if (creditCost > 0) {
-      try {
-        jobId = await reserve_credits({
-          userId: user.id,
-          credits: creditCost,
-          provider: 'runninghub',
-          model: visionModel,
-          idempotencyKey: `vision-prompt:${user.id}:${crypto.randomUUID()}`,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'تعذر حجز الرصيد';
-        if (msg === 'INSUFFICIENT_CREDITS') {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: `رصيدك غير كافٍ (توليد البرومبت يتطلب ${creditCost} نقاط)`,
-            },
-            { status: 402 }
-          );
-        }
-        return NextResponse.json({ ok: false, error: msg }, { status: 500 });
-      }
-    }
+    const creditCost = 0;
+    const usage = {
+      used: quota.used ?? 1,
+      limit: quota.limit ?? 15,
+      remaining: quota.remaining ?? 0,
+    };
 
     const instruction = body.userInstruction?.trim() ?? '';
     const imageListSummary = validatedImages
@@ -540,9 +465,6 @@ export async function POST(request: Request) {
     if (!successResult) {
       const lastFailure = failures[failures.length - 1];
       const combinedError = failures.map((f) => f.error).join(' | ');
-      if (jobId) {
-        await refund_credits({ jobId, error: combinedError }).catch(() => {});
-      }
       const upstreamStatus = lastFailure?.status ?? 502;
       const responseStatus =
         upstreamStatus >= 400 && upstreamStatus < 600 ? upstreamStatus : 502;
@@ -551,7 +473,7 @@ export async function POST(request: Request) {
           ok: false,
           status: upstreamStatus,
           error: combinedError || 'RunningHub LLM request failed',
-          refunded: Boolean(jobId),
+          refunded: false,
         },
         { status: responseStatus }
       );
@@ -562,24 +484,19 @@ export async function POST(request: Request) {
       .replace(/^Prompt:\s*/i, '')
       .trim();
 
-    if (jobId) {
-      await commit_credits({ jobId, outputUrl: '' });
-    }
-
     return NextResponse.json({
       ok: true,
       prompt: cleanPrompt,
       model: successResult.model,
       creditsUsed: creditCost,
+      usedToday: usage.used,
+      dailyLimit: usage.limit,
       remainingToday: usage.remaining,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'تعذر توليد البرومبت من الصورة';
-    if (jobId) {
-      await refund_credits({ jobId, error: msg }).catch(() => {});
-    }
     return NextResponse.json(
-      { ok: false, error: msg, refunded: Boolean(jobId) },
+      { ok: false, error: msg, refunded: false },
       { status: 500 }
     );
   }
