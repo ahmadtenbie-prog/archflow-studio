@@ -24,7 +24,8 @@ import { useWorkflowStore } from '@/store/workflowStore';
 
 type AuthStep = 'identity' | 'otp' | 'verified';
 
-const OTP_LENGTH = 6;
+const MIN_OTP_LENGTH = 6;
+const MAX_OTP_LENGTH = 8;
 const RESEND_COOLDOWN_SECONDS = 60;
 
 function formatTimer(seconds: number): string {
@@ -44,6 +45,15 @@ function mapOtpSendError(message?: string): string {
   return 'تعذر إرسال رمز التحقق إلى بريدك الإلكتروني، يرجى المحاولة مجدداً.';
 }
 
+function getSafeRedirectTarget(raw: string | null): string {
+  if (!raw) return '/studio';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return '/studio';
+}
+
 function LoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -54,14 +64,12 @@ function LoginInner() {
   const [step, setStep] = useState<AuthStep>('identity');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(
-    Array(OTP_LENGTH).fill('')
-  );
+  const [otpCode, setOtpCode] = useState('');
   const [resendSeconds, setResendSeconds] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const otpInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (searchParams.get('error') === 'suspended') {
@@ -90,7 +98,7 @@ function LoginInner() {
 
   useEffect(() => {
     if (step === 'otp') {
-      inputRefs.current[0]?.focus();
+      otpInputRef.current?.focus();
     }
   }, [step]);
 
@@ -118,7 +126,7 @@ function LoginInner() {
     setLoading(true);
     try {
       const supabase = createClient();
-      // Intentionally omit emailRedirectTo so Supabase sends the 6-digit {{ .Token }} OTP
+      // Omit emailRedirectTo so Supabase sends the numeric OTP token ({{ .Token }})
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
@@ -132,7 +140,7 @@ function LoginInner() {
         return;
       }
 
-      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setOtpCode('');
       setStep('otp');
       setResendSeconds(RESEND_COOLDOWN_SECONDS);
     } catch {
@@ -147,11 +155,17 @@ function LoginInner() {
     await sendOtp();
   };
 
-  const verifyOtpCode = async (code: string) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
 
-    if (code.length !== OTP_LENGTH || !/^\d{6}$/.test(code)) {
-      setError('يرجى إدخال رمز التحقق المكوّن من 6 أرقام.');
+    const cleanCode = otpCode.trim();
+    if (
+      cleanCode.length < MIN_OTP_LENGTH ||
+      cleanCode.length > MAX_OTP_LENGTH ||
+      !/^\d+$/.test(cleanCode)
+    ) {
+      setError('يرجى إدخال رمز التحقق الرقمي المكوّن من 6 إلى 8 أرقام.');
       return;
     }
 
@@ -163,14 +177,13 @@ function LoginInner() {
       const supabase = createClient();
       const { data, error: verifyError } = await supabase.auth.verifyOtp({
         email: cleanEmail,
-        token: code,
+        token: cleanCode,
         type: 'email',
       });
 
       if (verifyError || !data.user) {
         setError('الرمز غير صحيح أو منتهي الصلاحية، يرجى المحاولة مجدداً.');
-        setOtpDigits(Array(OTP_LENGTH).fill(''));
-        inputRefs.current[0]?.focus();
+        otpInputRef.current?.focus();
         return;
       }
 
@@ -183,12 +196,11 @@ function LoginInner() {
       if (profile?.is_suspended) {
         await supabase.auth.signOut();
         setStep('identity');
-        setOtpDigits(Array(OTP_LENGTH).fill(''));
+        setOtpCode('');
         setError('تم تعليق حسابك حالياً، يرجى التواصل مع الإدارة.');
         return;
       }
 
-      // Ensure full_name is populated on profile if returning user had an empty name
       if (!profile?.full_name && cleanName.length >= 2) {
         await supabase
           .from('profiles')
@@ -196,108 +208,15 @@ function LoginInner() {
           .eq('id', data.user.id);
       }
 
+      const target = getSafeRedirectTarget(searchParams.get('redirectTo'));
       setStep('verified');
-      router.replace('/studio');
+      router.replace(target);
       router.refresh();
     } catch {
       setError('حدث خطأ أثناء التحقق من الرمز، يرجى المحاولة مجدداً.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleOtpChange = (index: number, rawValue: string) => {
-    setError(null);
-    const digitsOnly = rawValue.replace(/\D/g, '');
-
-    if (!digitsOnly) {
-      const next = [...otpDigits];
-      next[index] = '';
-      setOtpDigits(next);
-      return;
-    }
-
-    if (digitsOnly.length > 1) {
-      const next = [...otpDigits];
-      for (let i = 0; i < digitsOnly.length && index + i < OTP_LENGTH; i++) {
-        next[index + i] = digitsOnly[i];
-      }
-      setOtpDigits(next);
-      const nextFocus = Math.min(index + digitsOnly.length, OTP_LENGTH - 1);
-      inputRefs.current[nextFocus]?.focus();
-
-      const joined = next.join('');
-      if (joined.length === OTP_LENGTH) {
-        void verifyOtpCode(joined);
-      }
-      return;
-    }
-
-    const next = [...otpDigits];
-    next[index] = digitsOnly;
-    setOtpDigits(next);
-
-    if (index < OTP_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    } else {
-      const joined = next.join('');
-      if (joined.length === OTP_LENGTH) {
-        void verifyOtpCode(joined);
-      }
-    }
-  };
-
-  const handleOtpKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>
-  ) => {
-    if (e.key === 'Backspace') {
-      if (otpDigits[index]) {
-        const next = [...otpDigits];
-        next[index] = '';
-        setOtpDigits(next);
-      } else if (index > 0) {
-        inputRefs.current[index - 1]?.focus();
-        const next = [...otpDigits];
-        next[index - 1] = '';
-        setOtpDigits(next);
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      e.preventDefault();
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < OTP_LENGTH - 1) {
-      e.preventDefault();
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    setError(null);
-    const pasted = e.clipboardData
-      .getData('text')
-      .replace(/\D/g, '')
-      .slice(0, OTP_LENGTH);
-
-    if (!pasted) return;
-
-    const next = Array(OTP_LENGTH).fill('');
-    for (let i = 0; i < pasted.length; i++) {
-      next[i] = pasted[i];
-    }
-    setOtpDigits(next);
-
-    const focusIdx = Math.min(pasted.length, OTP_LENGTH - 1);
-    inputRefs.current[focusIdx]?.focus();
-
-    if (pasted.length === OTP_LENGTH) {
-      void verifyOtpCode(pasted);
-    }
-  };
-
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await verifyOtpCode(otpDigits.join(''));
   };
 
   const handleResend = async () => {
@@ -359,7 +278,7 @@ function LoginInner() {
                   الدخول إلى ArchFlow Studio
                 </h1>
                 <p className="text-xs leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
-                  أدخل اسمك الكامل وبريدك الإلكتروني وسنرسل لك رمز تحقق من 6 أرقام
+                  أدخل اسمك الكامل وبريدك الإلكتروني وسنرسل لك رمز تحقق رقمي
                   للدخول مباشرةً دون الحاجة لكلمة مرور.
                 </p>
               </div>
@@ -436,14 +355,14 @@ function LoginInner() {
           )}
 
           {step === 'otp' && (
-            <form onSubmit={handleOtpSubmit} className="p-6 space-y-5">
+            <form onSubmit={handleVerifyOtp} className="p-6 space-y-5">
               <div className="text-center space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-[#F97316]/12 border border-[#F97316]/30 text-[#F97316] mx-auto flex items-center justify-center">
                   <KeyRound className="w-6 h-6" />
                 </div>
                 <h1 className="text-lg font-bold">أدخل رمز التحقق</h1>
                 <p className="text-xs leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
-                  أرسلنا رمزاً مكوّناً من 6 أرقام إلى{' '}
+                  أرسلنا رمز تحقق رقمي إلى بريدك الإلكتروني{' '}
                   <strong
                     dir="ltr"
                     className="font-mono text-[#111113] dark:text-white"
@@ -453,36 +372,41 @@ function LoginInner() {
                 </p>
               </div>
 
-              {/* 6-digit segmented OTP input (LTR) */}
-              <div
-                dir="ltr"
-                className="flex items-center justify-center gap-2 sm:gap-2.5"
-              >
-                {otpDigits.map((digit, idx) => (
-                  <input
-                    key={idx}
-                    ref={(el) => {
-                      inputRefs.current[idx] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                    maxLength={OTP_LENGTH}
-                    aria-label={`الرقم ${idx + 1} من رمز التحقق`}
-                    value={digit}
-                    disabled={loading}
-                    onChange={(e) => handleOtpChange(idx, e.target.value)}
-                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    onPaste={handleOtpPaste}
-                    className={`w-11 h-12 sm:w-12 sm:h-14 rounded-xl text-center font-mono text-lg font-bold tabular-nums bg-[#F7F7F8] dark:bg-[#0F0F11] border transition-all focus:outline-none ${
-                      error
-                        ? 'border-rose-500/60 focus:border-rose-500'
-                        : digit
-                          ? 'border-[#F97316] ring-1 ring-[#F97316]/30'
-                          : 'border-[#E4E4E7] dark:border-[#27272A] focus:border-[#F97316]'
-                    }`}
-                  />
-                ))}
+              {/* Clean 6-to-8 digit numeric OTP input (LTR, centered bold tracking) */}
+              <div className="space-y-1.5">
+                <label htmlFor="login-otp-code" className="sr-only">
+                  رمز التحقق الرقمي
+                </label>
+                <input
+                  ref={otpInputRef}
+                  id="login-otp-code"
+                  type="text"
+                  dir="ltr"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={MAX_OTP_LENGTH}
+                  required
+                  value={otpCode}
+                  disabled={loading}
+                  onChange={(e) => {
+                    setError(null);
+                    const digits = e.target.value
+                      .replace(/\D/g, '')
+                      .slice(0, MAX_OTP_LENGTH);
+                    setOtpCode(digits);
+                  }}
+                  placeholder="000000"
+                  className={`w-full py-3.5 px-4 rounded-2xl text-center font-mono text-2xl font-bold tracking-[0.45em] tabular-nums bg-[#F7F7F8] dark:bg-[#0F0F11] border transition-all focus:outline-none ${
+                    error
+                      ? 'border-rose-500/60 focus:border-rose-500'
+                      : otpCode.length >= MIN_OTP_LENGTH
+                        ? 'border-[#F97316] ring-1 ring-[#F97316]/30'
+                        : 'border-[#E4E4E7] dark:border-[#27272A] focus:border-[#F97316]'
+                  }`}
+                />
+                <p className="text-[11px] text-center text-[#71717A]">
+                  أدخل الرمز الرقمي المكوّن من 6 إلى 8 أرقام كما وصلك في البريد
+                </p>
               </div>
 
               {error && (
@@ -494,14 +418,14 @@ function LoginInner() {
 
               <button
                 type="submit"
-                disabled={loading || otpDigits.join('').length !== OTP_LENGTH}
+                disabled={loading || otpCode.trim().length < MIN_OTP_LENGTH}
                 className="w-full py-3 rounded-xl bg-[#F97316] hover:bg-[#FB923C] text-[#111214] text-sm font-bold shadow-lg shadow-orange-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
                 {loading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    <span>تأكيد الدخول</span>
+                    <span>تأكيد الرمز والدخول</span>
                     <ArrowLeft className="w-4 h-4" />
                   </>
                 )}
@@ -513,11 +437,11 @@ function LoginInner() {
                   onClick={() => {
                     setStep('identity');
                     setError(null);
-                    setOtpDigits(Array(OTP_LENGTH).fill(''));
+                    setOtpCode('');
                   }}
                   className="text-[#52525B] dark:text-[#A1A1AA] hover:text-[#111113] dark:hover:text-white cursor-pointer"
                 >
-                  تغيير البريد الإلكتروني
+                  تعديل البريد الإلكتروني
                 </button>
 
                 <button
